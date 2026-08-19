@@ -129,15 +129,32 @@ if len(_handlers) == 1:
 # CRYPTO (Fernet) — шифрование паролей Narxoz в БД
 # ============================================================
 
-FERNET_KEY = env("FERNET_KEY")
-_fernet = None
-if Fernet and FERNET_KEY:
+def _resolve_fernet_key():
+    """Ключ шифрования: приоритет — сохранённый в томе (стабилен между деплоями);
+    иначе env FERNET_KEY или свежесгенерированный, и сохраняем его в том."""
+    kf = DATA_DIR / "fernet.key"
     try:
-        _fernet = Fernet(FERNET_KEY.encode())
+        if kf.exists():
+            return kf.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    key = env("FERNET_KEY") or base64.urlsafe_b64encode(os.urandom(32)).decode()
+    try:
+        kf.write_text(key, encoding="utf-8")
+    except OSError as e:
+        log.warning("Не смог сохранить fernet.key в том (%s) — ключ не переживёт рестарт.", e)
+    return key
+
+
+_fernet = None
+if Fernet:
+    try:
+        _fernet = Fernet(_resolve_fernet_key().encode())
+        log.info("Шифрование паролей: включено.")
     except Exception as e:
-        log.error("FERNET_KEY невалиден (%s) — пароли будут в открытом виде!", e)
+        log.error("Fernet init не удался (%s) — пароли будут в открытом виде!", e)
 if not _fernet:
-    log.warning("Шифрование выключено (нет cryptography/FERNET_KEY) — деградация в plain.")
+    log.warning("Шифрование выключено (нет cryptography) — деградация в plain.")
 
 
 def enc(s):
