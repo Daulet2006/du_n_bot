@@ -1,0 +1,40 @@
+# GitLab CI/CD: автодеплой бота на сервер по SSH и запуск в Docker.
+#
+# Что нужно задать один раз в GitLab:
+#   Settings -> CI/CD -> Variables (Masked, Protected):
+#     SSH_PRIVATE_KEY   тип "File"  -> вставь содержимое d100.pem
+#     SERVER_USER       напр. ubuntu / root
+#     SERVER_IP         напр. 12.34.56.78
+#     NARXOZ_USERNAME   <narxoz-login>
+#     NARXOZ_PASSWORD   ******
+#     TELEGRAM_BOT_TOKEN 8888...:AA...
+#     TELEGRAM_CHAT_ID  1893161686
+#
+# На сервере заранее должны стоять docker + docker compose plugin.
+# Пайплайн заливает файлы в /opt/narxoz-bot и делает docker compose up -d --build.
+
+stages: [deploy]
+
+deploy:
+  stage: deploy
+  image: alpine:3.20
+  only:
+    - main
+  before_script:
+    - apk add --no-cache openssh-client rsync
+    - chmod 600 "$SSH_PRIVATE_KEY"
+  script:
+    # .env для сервера собираем из CI-переменных (в репозиторий он не попадает).
+    # Остальные TARGET_* берутся из значений по умолчанию в auto_bot.py.
+    - |
+      cat > .env <<EOF
+      NARXOZ_USERNAME=$NARXOZ_USERNAME
+      NARXOZ_PASSWORD=$NARXOZ_PASSWORD
+      TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN
+      TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID
+      CHECK_INTERVAL=10
+      EOF
+    - export SSH_CMD="ssh -i $SSH_PRIVATE_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    - $SSH_CMD "$SERVER_USER@$SERVER_IP" "mkdir -p /opt/narxoz-bot"
+    - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml .env "$SERVER_USER@$SERVER_IP:/opt/narxoz-bot/"
+    - $SSH_CMD "$SERVER_USER@$SERVER_IP" "cd /opt/narxoz-bot && docker compose up -d --build && docker compose ps"
