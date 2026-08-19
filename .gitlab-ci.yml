@@ -35,6 +35,6 @@ deploy:
       EOF
     - export SSH_CMD="ssh -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
     # Заливаем в домашнюю папку сервера
-    - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml deploy.sh .env "$SERVER_USER@$SERVER_IP:narxoz-bot/"
+    - rsync -az --exclude='.git' -e "$SSH_CMD" ./ "$SERVER_USER@$SERVER_IP:narxoz-bot/"
     # На сервере: проверит/поставит Docker и поднимет бота
     - $SSH_CMD "$SERVER_USER@$SERVER_IP" "sh narxoz-bot/deploy.sh"
