@@ -26,19 +26,26 @@ else
     $SUDO systemctl enable --now docker 2>/dev/null || $SUDO service docker start || true
 fi
 
-# --- Docker Compose Plugin: гарантированная установка ---
 CLI_PLUGINS_DIR="/usr/libexec/docker/cli-plugins"
-if ! $SUDO docker compose version >/dev/null 2>&1; then
-    echo "Плагин docker compose не найден — скачиваю напрямую с GitHub..."
-    $SUDO mkdir -p "$CLI_PLUGINS_DIR"
-    
-    # Определяем архитектуру (x86_64 или aarch64)
-    ARCH=$(uname -m)
-    if [ "$ARCH" = "x86_64" ]; then ARCH="x86_64"; fi
-    if [ "$ARCH" = "aarch64" ]; then ARCH="aarch64"; fi
+$SUDO mkdir -p "$CLI_PLUGINS_DIR"
 
-    # Скачиваем последнюю стабильную версию плагина
-    $SUDO curl -SL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" -o "${CLI_PLUGINS_DIR}/docker-compose"
+# Определяем архитектуру (x86_64 или aarch64)
+ARCH=$(uname -m)
+if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
+if [ "$ARCH" = "aarch64" ]; then ARCH="arm64"; fi
+
+# --- Docker Buildx Plugin: гарантированная установка ---
+if ! $SUDO docker buildx version >/dev/null 2>&1; then
+    echo "Плагин docker buildx не найден — скачиваю с GitHub..."
+    $SUDO curl -SL "https://github.com/docker/buildx/releases/download/v0.17.1/buildx-v0.17.1.linux-${ARCH}" -o "${CLI_PLUGINS_DIR}/docker-buildx"
+    $SUDO chmod +x "${CLI_PLUGINS_DIR}/docker-buildx"
+fi
+
+# --- Docker Compose Plugin: гарантированная установка ---
+if ! $SUDO docker compose version >/dev/null 2>&1; then
+    echo "Плагин docker compose не найден — скачиваю с GitHub..."
+    COMPOSE_ARCH=$(uname -m)
+    $SUDO curl -SL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${COMPOSE_ARCH}" -o "${CLI_PLUGINS_DIR}/docker-compose"
     $SUDO chmod +x "${CLI_PLUGINS_DIR}/docker-compose"
 fi
 
