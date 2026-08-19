@@ -1042,6 +1042,20 @@ def process_target(auth, tg_id, t):
 # MINI APP API
 # ============================================================
 
+_throttle = {}          # tg_id -> last_ts (анти-DoS на дорогие незащищённые вызовы)
+_throttle_lock = threading.Lock()
+
+
+def _throttle_hit(tg_id, window=15.0):
+    now = time.time()
+    with _throttle_lock:
+        last = _throttle.get(tg_id, 0)
+        _throttle[tg_id] = now
+        if len(_throttle) > 5000:      # не растём безгранично
+            _throttle.clear()
+    return now - last < window
+
+
 def verify_init_data(init_data):
     if not init_data or not TELEGRAM_BOT_TOKEN:
         return None
@@ -1302,6 +1316,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/request-access":
                 if ctx["status"] == "blocked":
                     return self._send(403, {"error": "blocked"})
+                # анти-DoS: одна проверка логина не чаще раза в 15с на юзера
+                if _throttle_hit(tg_id):
+                    return self._send(429, {"error": "too_many"})
                 nu = (body.get("narxoz_username") or "").strip()
                 np = body.get("narxoz_password") or ""
                 if not nu or not np:
