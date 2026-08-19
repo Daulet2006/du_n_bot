@@ -154,21 +154,38 @@ function screenMsg(icon,title,text){
   document.getElementById('app').innerHTML=`<div class="center"><div style="font-size:44px">${icon}</div>
     <h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
 }
+function loginHelp(){openModal(`
+  <div class="row"><div class="subj-name" style="font-size:16px">🔑 Как войти</div>
+    <button class="act ghost" onclick="closeModal()">✕</button></div>
+  <div class="card" style="margin:10px 0;border:1px solid var(--red);background:color-mix(in srgb,var(--red) 8%,transparent)">
+    <b>⚠️ Вход по ПОЧТЕ и паролю, НЕ через кнопку «Microsoft».</b>
+    <div class="muted" style="margin-top:4px">Нужны твоя почта Narxoz и пароль от неё — те же, что на сайте du.narxoz.kz.</div></div>
+  <div class="day-h">По шагам</div>
+  <div class="card" style="margin:8px 0"><div class="muted">
+    1️⃣ Логин — твоя студенческая почта, например <b>ivan.petrov@narxoz.kz</b>.<br>
+    2️⃣ Пароль — тот, которым ты заходишь на du.narxoz.kz.<br>
+    3️⃣ Если ты обычно входишь на сайт кнопкой «Sign in with Microsoft» и прямого пароля не знаешь — сначала <b>установи/сбросни пароль</b> (на странице входа Microsoft «Забыли пароль», либо через деканат/IT), потом введи его здесь.<br>
+    4️⃣ Введи эти же почту и пароль в форме и нажми «Отправить заявку».</div></div>
+  <div class="muted" style="font-size:12px">🔒 Пароль хранится в зашифрованном виде и используется только для входа в Narxoz от твоего имени.</div>`);}
 function screenRequest(){
   document.getElementById('hdr').hidden=true;
   document.getElementById('app').innerHTML=`<div class="center" style="text-align:left">
     <div style="text-align:center;font-size:40px">🔐</div>
     <h2 style="text-align:center">Вход в бота</h2>
-    <p class="muted">Чтобы бот показывал <b>твоё</b> расписание и записывал на потоки, войди своим аккаунтом <b>du.narxoz.kz</b> — тем же логином и паролём, что на сайте.</p>
+    <p class="muted">Чтобы бот показывал <b>твоё</b> расписание и записывал на потоки, войди своим аккаунтом <b>du.narxoz.kz</b>.</p>
+    <div class="card" style="border:1px solid var(--red);background:color-mix(in srgb,var(--red) 7%,transparent)">
+      <b>⚠️ Вход по почте и паролю — НЕ через «Microsoft».</b>
+      <div class="muted" style="margin-top:4px">Введи свою почту Narxoz и пароль от неё (те же, что на сайте). <span onclick="loginHelp()" style="color:var(--link);cursor:pointer">Подробнее ❓</span></div></div>
     <div class="card">
       <label class="f">Как тебя показывать (имя)
         <input id="rq-name" value="${esc(ME.name||'')}" placeholder="Иван"></label>
-      <label class="f">Логин Narxoz — это твоя <b>почта</b>
+      <label class="f">Почта Narxoz (логин)
         <input id="rq-login" placeholder="например: ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
-      <label class="f">Пароль Narxoz
-        <input id="rq-pass" type="password" placeholder="пароль от сайта du.narxoz.kz"></label>
+      <label class="f">Пароль от почты / du.narxoz.kz
+        <input id="rq-pass" type="password" placeholder="твой пароль на сайте"></label>
       <button class="big" id="rq-btn" onclick="submitRequest()">Отправить заявку на доступ</button>
-      <p class="muted" style="margin-top:10px">🔒 Пароль хранится зашифрованным и виден только боту. Доступ вручную подтверждает владелец — тебе придёт уведомление.</p>
+      <div style="text-align:center;margin-top:10px"><span onclick="loginHelp()" style="color:var(--link);cursor:pointer">🔑 Как войти / не входит?</span></div>
+      <p class="muted" style="margin-top:10px">🔒 Пароль хранится зашифрованным и виден только боту. Доступ подтверждает владелец — придёт уведомление.</p>
     </div></div>`;
 }
 async function submitRequest(){
