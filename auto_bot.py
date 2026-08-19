@@ -81,21 +81,30 @@ CHECK_INTERVAL = float(env("CHECK_INTERVAL", "10"))
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
 
 LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(exist_ok=True)
+try:
+    LOG_DIR.mkdir(exist_ok=True)
+except OSError:
+    pass
 
 # ============================================================
 # LOGGING
 # ============================================================
 
+_handlers = [logging.StreamHandler(sys.stdout)]
+try:
+    # Файловый лог — best-effort: в distroless том может быть недоступен для записи.
+    _handlers.append(logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"))
+except OSError:
+    pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-7s | %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"),
-    ],
+    handlers=_handlers,
 )
 log = logging.getLogger("narxoz")
+if len(_handlers) == 1:
+    log.warning("Файловый лог недоступен (нет прав на %s) — только stdout.", LOG_DIR)
 
 
 # ============================================================
