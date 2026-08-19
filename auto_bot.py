@@ -1157,7 +1157,8 @@ def api_my(auth):
     streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(auth, registered)}
     out = []
     for s in subjects:
-        item = {"name": s["name"], "code": s.get("current_stream_code"),
+        item = {"name": s["name"], "subject_id": s["subject_id"],
+                "code": s.get("current_stream_code"),
                 "stream_id": s.get("current_stream_id"), "teacher": "",
                 "slots": [], "registered": bool(s.get("current_stream_id"))}
         if s.get("current_stream_id"):
@@ -1464,6 +1465,12 @@ class Handler(BaseHTTPRequestHandler):
                                           body.get("label") or body["stream_id"])
                 notify_user(tg_id, ("✅ " if ok else "⚠️ ") + message)
                 return self._send(200, {"ok": ok, "message": message})
+            if u.path == "/api/unselect":
+                with auth.lock:
+                    unselect(auth, body["icsid"])
+                    cache_clear(f"{auth.uid}:")
+                notify_user(tg_id, "🗑 Запись на потоке отменена.")
+                return self._send(200, {"ok": True})
             if u.path == "/api/targets":
                 tid = uuid.uuid4().hex[:8]
                 target = {"id": tid, "match": "id", "enabled": True,

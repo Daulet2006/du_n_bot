@@ -199,22 +199,46 @@ async function toggleSubj(i){
     box.dataset.loaded='1';box._streams=data.streams;
     if(!data.streams.length)return box.innerHTML='<div class="muted" style="padding:8px 0">Потоки ещё не открыты.</div>';
     box.innerHTML=`<div class="scroll"><table><tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
-      ${data.streams.map((st,j)=>`<tr><td><b>${esc(st.code)}</b></td><td>${esc(st.teacher||'—')}</td>
+      ${data.streams.map((st,j)=>{const cur=st.id===s.current_stream_id;return `<tr><td><b>${esc(st.code)}</b>${cur?' <span class="pill">текущий</span>':''}</td><td>${esc(st.teacher||'—')}</td>
         <td>${st.slots.map(x=>esc(x)).join('<br>')||'—'}</td><td>${seatBadge(st.students,st.capacity,st.free)}</td></tr>
         <tr><td colspan="4"><div class="acts">
-          ${st.free>0&&st.id!==s.current_stream_id?`<button class="act primary" onclick='reg(${i},${j})'>Записаться сейчас</button>`:''}
-          <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
-          <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button></div></td></tr>`).join('')}
+          ${cur
+            ? `<span class="pill">✓ вы записаны</span><button class="act danger" onclick='unselectReg(${i})'>Отменить запись</button>`
+            : `${st.free>0?`<button class="act primary" onclick='reg(${i},${j})'>Записаться</button>`:''}
+               <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
+               <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>`}
+        </div></td></tr>`;}).join('')}
     </table></div>`;
   });
 }
 const subjStream=(i,j)=>({s:SUBJECTS[i],st:document.getElementById('st-'+i)._streams[j]});
+const _mm=t=>t?parseInt(t.slice(0,2))*60+parseInt(t.slice(3,5)):null;
+function parseSlot(str){const p=(str||'').split(' ');const day=(p[0]||'').toUpperCase();
+  const [a,bb]=(p[1]||'').split('-');const s=_mm(a),e=_mm(bb);return (s==null||e==null)?null:{day,s,e};}
+async function myBusy(excludeSubjectId){
+  let my;try{my=await api('/api/my')}catch(e){return []}
+  const out=[];(my.items||[]).forEach(it=>{if(!it.registered||it.subject_id===excludeSubjectId)return;
+    (it.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();const [a,bb]=(sl.time||'').split('-');
+      const s=_mm(a),e=_mm(bb);if(s!=null&&e!=null)out.push({day,s,e,name:it.name});});});
+  return out;
+}
+function refreshSubjects(){store.clearApi();document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded);loadSubjects();}
 async function reg(i,j){const {s,st}=subjStream(i,j);
-  if(!(await confirmAsync(`Снять с текущего потока и записать на ${st.code}?`)))return;
+  const cand=(st.slots||[]).map(parseSlot).filter(Boolean);
+  const busy=await myBusy(s.subject_id);
+  const conf=[];cand.forEach(c=>busy.forEach(b=>{if(c.day===b.day&&c.s<b.e&&b.s<c.e)conf.push(b.name);}));
+  let msg=`Снять с текущего потока и записать на ${st.code}?`;
+  if(conf.length)msg=`⚠️ Пересечение по времени с: ${[...new Set(conf)].join(', ')}.\n\n`+msg;
+  if(!(await confirmAsync(msg)))return;
   toast('Регистрирую…');
   try{const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:s.icsid,curriculum_id:s.curriculum_id,stream_id:st.id,old_stream_id:s.current_stream_id,label:st.code})});
-    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));
-    if(r.ok){store.clearApi();document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded);loadSubjects();}
+    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));if(r.ok)refreshSubjects();
+  }catch(e){toast('Ошибка: '+e.message);}}
+async function unselectReg(i){const s=SUBJECTS[i];
+  if(!(await confirmAsync(`Отменить запись на ${s.current_stream_code||'текущий поток'}? По предмету «${s.name}» останешься без потока.`)))return;
+  toast('Отменяю…');
+  try{await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:s.icsid})});
+    toast('✅ Запись отменена');refreshSubjects();
   }catch(e){toast('Ошибка: '+e.message);}}
 async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю цель…');
   try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
