@@ -2,6 +2,9 @@
 FROM python:3.11-slim AS build
 WORKDIR /app
 
+# Гарантируем наличие директории site-packages, даже если requirements.txt пуст
+RUN mkdir -p /install/lib/python3.11/site-packages
+
 # Copy requirements first for better layer caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
