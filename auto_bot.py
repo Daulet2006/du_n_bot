@@ -1239,7 +1239,7 @@ def api_plan(auth, profile, when="morning"):
                 continue
             _st, _cap, free = stream_seats(x)
             cands.append({"subject": s["name"], "sp": sp, "code": x.get("code"),
-                          "stream_id": x.get("id"), "free": free,
+                          "teacher": teacher_name(x), "stream_id": x.get("id"), "free": free,
                           "current": x.get("id") == s.get("current_stream_id"), "m": m})
         if cands:
             cands.sort(key=lambda c: _cand_pref(c, profile, when))
@@ -1300,8 +1300,8 @@ def api_plan(auth, profile, when="morning"):
     for i, cand in enumerate(best.get("chosen", [])):
         if cand:
             item = {"subject": cand["subject"], "code": cand["code"],
-                    "stream_id": cand["stream_id"], "current": cand["current"],
-                    "free": cand["free"], "slots": fmt(cand["m"])}
+                    "teacher": cand["teacher"], "stream_id": cand["stream_id"],
+                    "current": cand["current"], "free": cand["free"], "slots": fmt(cand["m"])}
             item.update(cand["sp"])
             assignment.append(item)
         else:

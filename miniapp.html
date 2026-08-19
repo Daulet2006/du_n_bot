@@ -267,7 +267,7 @@ function colorFor(name){let h=0;for(let i=0;i<name.length;i++)h=(h*31+name.charC
 const mmv=t=>{if(!t)return null;const p=t.trim().split(':');return p.length<2?null:parseInt(p[0])*60+parseInt(p[1]);};
 const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 function slotsOf(reg){const evs=[];reg.forEach(x=>(x.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();
-  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({day,s,e,name:x.name,code:x.code,room:sl.room});}));return evs;}
+  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({day,s,e,name:x.name,code:x.code,room:sl.room,teacher:x.teacher});}));return evs;}
 function renderCalendar(reg){
   const evs=slotsOf(reg);
   if(!evs.length)return '<div class="empty">Расписание пустое.</div>';
@@ -283,18 +283,19 @@ function renderCalendar(reg){
     const de=evs.filter(e=>idx[e.day]===di);
     const evhtml=de.map(ev=>{const h=colorFor(ev.name),top=(ev.s-minS)*PX,hh=Math.max((ev.e-ev.s)*PX,26);
       return `<div class="cal-ev" style="top:${top}px;height:${hh}px;background:hsla(${h},70%,55%,.16);border-left-color:hsl(${h},70%,52%)">
-        <div class="et">${fmtM(ev.s)} – ${fmtM(ev.e)}</div><div class="en">${esc(ev.name)}</div>${ev.room?`<div class="er">ауд. ${esc(ev.room)}</div>`:''}</div>`;}).join('');
+        <div class="et">${fmtM(ev.s)} – ${fmtM(ev.e)}</div><div class="en">${esc(ev.name)}</div>${ev.code?`<div class="er">${esc(ev.code)}</div>`:''}${ev.teacher?`<div class="er">${esc(ev.teacher)}</div>`:''}${ev.room?`<div class="er">ауд. ${esc(ev.room)}</div>`:''}</div>`;}).join('');
     days+=`<div class="cal-day"><div class="cal-dh${di===todayIdx?' today':''}">${ru}</div>
       <div class="cal-col" style="height:${H}px;background-image:repeating-linear-gradient(var(--line) 0 1px, transparent 1px ${HOURPX}px)">${evhtml}</div></div>`;
   });
   return `<div class="cal-wrap"><div class="cal"><div class="cal-times">${gutter}</div>${days}</div></div>`;
 }
 function renderDayList(reg){
-  const byDay={};reg.forEach(x=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code});}));
+  const byDay={};reg.forEach(x=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code,teacher:x.teacher});}));
   let grid='';
   DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
     if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.time)}</div>
-      <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div><div class="muted">ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
+      <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div>
+      ${s.teacher?`<div class="muted">👤 ${esc(s.teacher)}</div>`:''}<div class="muted">📍 ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
   return grid||'<div class="empty">Расписание пустое.</div>';
 }
 let MY_VIEW='cal';
@@ -347,6 +348,7 @@ function loadPlan(){const out=document.getElementById('plan-out');
         <div class="sess"><div class="t">${esc(t)}</div><div style="flex:1">
           <div><b>${esc(a.subject)}</b> <span class="muted">${esc(a.code||'')}</span>
             ${a.current?'<span class="pill">записан</span>':(a.free>0?`<span class="badge b-green">своб ${a.free}</span>`:'<span class="badge b-red">полно</span>')}</div>
+          ${a.teacher?`<div class="muted" style="font-size:12px">👤 ${esc(a.teacher)}</div>`:''}
           <div class="acts">${planActions(idx,a)}</div></div></div>`).join('')}</div>`;});
     if(unpl.length)html+=`<div class="card"><div class="muted">Не удалось вписать без конфликта: ${unpl.map(a=>esc(a.subject)).join(', ')}</div></div>`;
     out.innerHTML=html;
