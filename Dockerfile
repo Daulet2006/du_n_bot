@@ -2,10 +2,8 @@
 FROM python:3.11-slim AS build
 WORKDIR /app
 
-# Гарантируем наличие директории site-packages, даже если requirements.txt пуст
 RUN mkdir -p /install/lib/python3.11/site-packages
 
-# Copy requirements first for better layer caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
@@ -19,8 +17,8 @@ ENV PYTHONPATH=/app/site-packages
 
 WORKDIR /app
 
-# Copy installed packages from build stage
-COPY --from=build /install/lib/python3.11/site-packages /app/site-packages
-COPY --from=build /app/auto_bot.py .
+# Создаем папку для логов и передаем права пользователю nonroot (UID 65532)
+COPY --chown=65532:65532 --from=build /install/lib/python3.11/site-packages /app/site-packages
+COPY --chown=65532:65532 --from=build /app/auto_bot.py .
 
-CMD ["auto_bot.py"]
+CMD ["/usr/bin/python3.11", "auto_bot.py"]
