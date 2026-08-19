@@ -1,0 +1,8 @@
+services:
+  narxoz-bot:
+    build: .
+    container_name: narxoz-bot
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ./logs:/app/logs
