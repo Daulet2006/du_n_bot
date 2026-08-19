@@ -182,8 +182,13 @@ async function submitRequest(){
     if(r.status==='approved'){ ME.status='approved'; renderApp(); }
     else screenMsg('⏳','Заявка отправлена','Жди одобрения владельца — придёт уведомление.');
   }catch(e){
-    btn.disabled=false; btn.textContent='Отправить заявку';
-    toast(e.data?.error==='bad_credentials'?'Неверный логин или пароль Narxoz':('Ошибка: '+e.message));
+    btn.disabled=false; btn.textContent='Отправить заявку на доступ';
+    const M={bad_credentials:'Неверный логин или пароль Narxoz',
+      too_many:'Слишком часто — подожди 5–10 секунд и нажми снова',
+      narxoz_busy:'Narxoz сейчас недоступен или перегружен. Подожди минуту и попробуй снова',
+      need_credentials:'Заполни логин и пароль',
+      blocked:'Доступ заблокирован'};
+    toast(M[e.data?.error] || ('Ошибка: '+e.message));
   }
 }
 

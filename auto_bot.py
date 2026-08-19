@@ -1543,17 +1543,23 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/request-access":
                 if ctx["status"] == "blocked":
                     return self._send(403, {"error": "blocked"})
-                # анти-DoS: одна проверка логина не чаще раза в 15с на юзера
-                if _throttle_hit(tg_id):
-                    return self._send(429, {"error": "too_many"})
                 nu = (body.get("narxoz_username") or "").strip()
                 np = body.get("narxoz_password") or ""
                 if not nu or not np:
                     return self._send(400, {"error": "need_credentials"})
+                # анти-DoS: не чаще раза в 6с (армим только реальную проверку логина)
+                if _throttle_hit(tg_id, 6):
+                    return self._send(429, {"error": "too_many"})
                 try:
                     Auth(nu, np, uid=str(tg_id)).login()   # проверяем, что логин рабочий
-                except Exception:
+                except ApiError as e:
+                    bad = e.status in (400, 401, 403, 404)
+                    return self._send(400 if bad else 503,
+                                      {"error": "bad_credentials" if bad else "narxoz_busy"})
+                except RuntimeError:
                     return self._send(400, {"error": "bad_credentials"})
+                except Exception:
+                    return self._send(503, {"error": "narxoz_busy"})
                 name = body.get("name") or ctx["user"].get("first_name")
                 uname = ctx["user"].get("username")
                 rec = user_upsert_request(tg_id, uname, name, nu, enc(np))
