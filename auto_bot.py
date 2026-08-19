@@ -1,18 +1,16 @@
 """
-NARXOZ AUTO STREAM BOT (browser-free) + Telegram Mini App
+NARXOZ AUTO STREAM BOT (browser-free) + Telegram Mini App — МУЛЬТИЮЗЕР
 
-Полностью автоматический бот без браузера:
-  - логин по логину/паролю через API, авто-обновление токена / relogin на 401;
-  - МУЛЬТИ-ЦЕЛИ: следит за произвольным списком «целей» (предмет+поток).
-    Каждая цель: авто-запись или только уведомление; вкл/выкл;
-  - если у цели появляется место (или поток вообще открывается) —
-    авто-регистрация (unselect текущего -> register нового, откат при неудаче)
-    либо пуш-уведомление;
-  - хардкодная дефолтная цель (env TARGET_*) заводится при первом старте,
-    её можно выключить/удалить или добавить любые другие через мини-апп;
-  - Telegram-команды /status /stats /app /targets /help;
-  - Telegram Mini App (таблицы предметов и потоков как на сайте) —
-    отдаётся встроенным HTTP-сервером, HTTPS терминирует Caddy.
+- Каждый пользователь входит своим логином/паролём Narxoz (хранятся в SQLite
+  зашифрованными, Fernet). Бот работает от его имени: расписание, места,
+  цели-слежка, авто-запись.
+- Доступ по одобрению: заявка -> уведомление админу с кнопками -> админ
+  одобряет/блокирует. Пока не одобрен — запросы к данным не проходят.
+- Админ (владелец): лимит юзеров, рассылка всем, список/одобрение юзеров.
+- SQLite + миграции (PRAGMA user_version). Бэкенд устойчив: ошибки одного
+  юзера не роняют цикл; все хендлеры обёрнуты.
+- Оптимизация: конкурентные чтения (лок только на логин), TTL-кэш на юзера,
+  параллельные запросы (пул потоков), ограниченный планировщик.
 
 Конфиг — из переменных окружения (или .env рядом со скриптом).
 """
@@ -24,6 +22,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -34,6 +33,11 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+try:
+    from cryptography.fernet import Fernet
+except Exception:  # библиотека может отсутствовать локально — деградируем аккуратно
+    Fernet = None
 
 # ============================================================
 # .env + CONFIG
@@ -63,13 +67,14 @@ def env(name, default=None):
 
 BASE_URL = env("NARXOZ_BASE_URL", "https://du.narxoz.kz")
 
-USERNAME = env("NARXOZ_USERNAME")
+USERNAME = env("NARXOZ_USERNAME")           # учётка владельца (админа)
 PASSWORD = env("NARXOZ_PASSWORD")
 
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", "@dake_ku")
+ADMIN_ID = env("ADMIN_ID")                   # можно задать явно; иначе — из chat_id
 
-# --- Дефолтная (хардкодная) цель ---
+# --- Дефолтная (хардкодная) цель владельца ---
 TARGET_SUBJECT = env("TARGET_SUBJECT", "Модели аутентификации и безопасности")
 TARGET_CODE = env("TARGET_CODE", "CYB4002-ENG-8")
 TARGET_TEACHER = env("TARGET_TEACHER", "Абдуллаев Алишер Анварулы")
@@ -84,19 +89,21 @@ SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
 
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "10"))
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
+MAX_USERS_DEFAULT = env("MAX_USERS", "20")
 
-# Mini App / HTTP server
-WEBAPP_URL = env("WEBAPP_URL")               # напр. https://tg-sabak.duckdns.org
+WEBAPP_URL = env("WEBAPP_URL")
 HTTP_PORT = int(env("HTTP_PORT", "8080"))
 
 DATA_DIR = Path(env("DATA_DIR", str(BASE_DIR / "data")))
-TARGETS_FILE = DATA_DIR / "targets.json"
+TARGETS_FILE = DATA_DIR / "targets.json"     # legacy — импортируется в БД
+DB_PATH = DATA_DIR / "bot.db"
 
 LOG_DIR = BASE_DIR / "logs"
-try:
-    LOG_DIR.mkdir(exist_ok=True)
-except OSError:
-    pass
+for _d in (DATA_DIR, LOG_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
 
 # ============================================================
 # LOGGING
@@ -115,11 +122,251 @@ logging.basicConfig(
 )
 log = logging.getLogger("narxoz")
 if len(_handlers) == 1:
-    log.warning("Файловый лог недоступен (нет прав на %s) — только stdout.", LOG_DIR)
+    log.warning("Файловый лог недоступен — только stdout.")
 
 
 # ============================================================
-# HTTP (stdlib, no deps)
+# CRYPTO (Fernet) — шифрование паролей Narxoz в БД
+# ============================================================
+
+FERNET_KEY = env("FERNET_KEY")
+_fernet = None
+if Fernet and FERNET_KEY:
+    try:
+        _fernet = Fernet(FERNET_KEY.encode())
+    except Exception as e:
+        log.error("FERNET_KEY невалиден (%s) — пароли будут в открытом виде!", e)
+if not _fernet:
+    log.warning("Шифрование выключено (нет cryptography/FERNET_KEY) — деградация в plain.")
+
+
+def enc(s):
+    if not s:
+        return s
+    return _fernet.encrypt(s.encode()).decode() if _fernet else "plain:" + s
+
+
+def dec(s):
+    if not s:
+        return s
+    if s.startswith("plain:"):
+        return s[6:]
+    if _fernet:
+        try:
+            return _fernet.decrypt(s.encode()).decode()
+        except Exception:
+            return ""
+    return s
+
+
+# ============================================================
+# DB (SQLite + миграции)
+# ============================================================
+
+_db_lock = threading.Lock()
+
+MIGRATIONS = [
+    # v1 — начальная схема
+    """
+    CREATE TABLE IF NOT EXISTS users(
+        tg_id INTEGER PRIMARY KEY,
+        username TEXT, name TEXT,
+        narxoz_username TEXT, narxoz_password_enc TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER, approved_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS targets(
+        id TEXT PRIMARY KEY, tg_id INTEGER NOT NULL, data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_targets_tg ON targets(tg_id);
+    """,
+]
+
+
+def _db():
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def migrate():
+    with _db_lock:
+        conn = _db()
+        try:
+            v = conn.execute("PRAGMA user_version").fetchone()[0]
+            for i in range(v, len(MIGRATIONS)):
+                conn.executescript(MIGRATIONS[i])
+                conn.execute(f"PRAGMA user_version={i + 1}")
+                conn.commit()
+                log.info("DB миграция -> v%d", i + 1)
+        finally:
+            conn.close()
+
+
+def setting_get(key, default=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else default
+        finally:
+            conn.close()
+
+
+def setting_set(key, value):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (key, str(value)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def user_get(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT * FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def user_upsert_request(tg_id, username, name, narxoz_username, pwd_enc):
+    with _db_lock:
+        conn = _db()
+        try:
+            ex = conn.execute("SELECT tg_id FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
+            if ex:
+                conn.execute("UPDATE users SET username=?,name=?,narxoz_username=?,"
+                             "narxoz_password_enc=? WHERE tg_id=?",
+                             (username, name, narxoz_username, pwd_enc, int(tg_id)))
+            else:
+                conn.execute("INSERT INTO users(tg_id,username,name,narxoz_username,"
+                             "narxoz_password_enc,status,created_at) "
+                             "VALUES(?,?,?,?,?,'pending',?)",
+                             (int(tg_id), username, name, narxoz_username, pwd_enc,
+                              int(time.time())))
+            conn.commit()
+        finally:
+            conn.close()
+    return user_get(tg_id)
+
+
+def user_set_status(tg_id, status):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("UPDATE users SET status=?, approved_at=? WHERE tg_id=?",
+                         (status, int(time.time()) if status == "approved" else None,
+                          int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def user_delete(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("DELETE FROM users WHERE tg_id=?", (int(tg_id),))
+            conn.execute("DELETE FROM targets WHERE tg_id=?", (int(tg_id),))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def users_list():
+    with _db_lock:
+        conn = _db()
+        try:
+            return [dict(r) for r in
+                    conn.execute("SELECT tg_id,username,name,status,created_at,approved_at "
+                                 "FROM users ORDER BY created_at DESC").fetchall()]
+        finally:
+            conn.close()
+
+
+def users_approved_ids():
+    with _db_lock:
+        conn = _db()
+        try:
+            return [r["tg_id"] for r in
+                    conn.execute("SELECT tg_id FROM users WHERE status='approved'").fetchall()]
+        finally:
+            conn.close()
+
+
+def count_approved():
+    with _db_lock:
+        conn = _db()
+        try:
+            return conn.execute("SELECT COUNT(*) c FROM users WHERE status='approved'"
+                                ).fetchone()["c"]
+        finally:
+            conn.close()
+
+
+# --- targets (per tg_id) ---
+
+def load_targets(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            return [json.loads(r["data"]) for r in
+                    conn.execute("SELECT data FROM targets WHERE tg_id=? ORDER BY rowid",
+                                 (int(tg_id),)).fetchall()]
+        finally:
+            conn.close()
+
+
+def upsert_target(tg_id, target):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("INSERT INTO targets(id,tg_id,data) VALUES(?,?,?) "
+                         "ON CONFLICT(id) DO UPDATE SET data=excluded.data, tg_id=excluded.tg_id",
+                         (target["id"], int(tg_id), json.dumps(target, ensure_ascii=False)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def set_target_field(tg_id, tid, **fields):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT data FROM targets WHERE id=? AND tg_id=?",
+                               (tid, int(tg_id))).fetchone()
+            if not row:
+                return
+            t = json.loads(row["data"])
+            t.update(fields)
+            conn.execute("UPDATE targets SET data=? WHERE id=?",
+                         (json.dumps(t, ensure_ascii=False), tid))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def delete_target(tg_id, tid):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("DELETE FROM targets WHERE id=? AND tg_id=?", (tid, int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+# ============================================================
+# HTTP low-level (stdlib)
 # ============================================================
 
 class ApiError(Exception):
@@ -166,13 +413,14 @@ def api_json(method, url, token=None, json_body=None):
 
 
 # ============================================================
-# AUTH (login + auto refresh, thread-safe)
+# AUTH (per-user login + auto refresh, thread-safe)
 # ============================================================
 
 class Auth:
-    def __init__(self, username, password):
+    def __init__(self, username, password, uid="owner"):
         self.username = username
         self.password = password
+        self.uid = str(uid)          # namespace для кэша
         self.token = None
         self.exp = 0
         self.lock = threading.Lock()
@@ -186,25 +434,21 @@ class Auth:
             return 0
 
     def login(self):
-        log.info("Логин: %s", self.username)
+        log.info("Логин: %s (uid=%s)", self.username, self.uid)
         status, body = _request(
-            "POST",
-            f"{BASE_URL}/api/auth/sign-in",
+            "POST", f"{BASE_URL}/api/auth/sign-in",
             json_body={"username": self.username, "password": self.password},
         )
         if not (200 <= status < 300):
-            raise RuntimeError(f"Login failed HTTP {status}: {body[:300]}")
+            raise ApiError(status, body)
         token = json.loads(body).get("accessToken")
         if not token:
-            raise RuntimeError("Login: accessToken отсутствует в ответе")
+            raise RuntimeError("Login: accessToken отсутствует")
         self.token = token
         self.exp = self._decode_exp(token)
-        left = self.exp - time.time() if self.exp else 0
-        log.info("Логин OK. Токен действителен ещё ~%d сек", left)
         return token
 
     def valid_token(self):
-        # Логин под локом (double-check), чтения токена — без лока (конкурентно).
         if not self.token or (self.exp and time.time() > self.exp - 60):
             with self.lock:
                 if not self.token or (self.exp and time.time() > self.exp - 60):
@@ -212,22 +456,51 @@ class Auth:
         return self.token
 
     def call(self, method, url, json_body=None):
-        """API-вызов с авто-перелогином. Чтения идут параллельно — лок только на логин."""
         token = self.valid_token()
         try:
             return api_json(method, url, token, json_body)
         except ApiError as e:
             if e.status == 401:
-                log.warning("401 -> перелогин")
                 with self.lock:
                     self.login()
                 return api_json(method, url, self.token, json_body)
             raise
 
 
-AUTH = None  # заполняется в main()
+AUTH = None       # владелец (env-учётка)
+OWNER_ID = None   # числовой Telegram id владельца
 
-# --- лёгкий TTL-кэш (общий для монитора и HTTP-эндпоинтов), чтобы не долбить Narxoz ---
+_user_auths = {}
+_user_auths_lock = threading.Lock()
+
+
+def get_auth_for(tg_id):
+    """Auth для одобренного юзера (или владельца). None — если нет доступа."""
+    if OWNER_ID and str(tg_id) == str(OWNER_ID):
+        return AUTH
+    with _user_auths_lock:
+        a = _user_auths.get(int(tg_id))
+    if a:
+        return a
+    rec = user_get(tg_id)
+    if not rec or rec["status"] != "approved":
+        return None
+    a = Auth(rec["narxoz_username"], dec(rec["narxoz_password_enc"]), uid=str(tg_id))
+    with _user_auths_lock:
+        _user_auths[int(tg_id)] = a
+    return a
+
+
+def drop_user_auth(tg_id):
+    with _user_auths_lock:
+        _user_auths.pop(int(tg_id), None)
+    cache_clear(f"{tg_id}:")
+
+
+# ============================================================
+# TTL-кэш (namespaced по uid)
+# ============================================================
+
 CACHE_TTL = float(env("CACHE_TTL", "30"))
 _cache = {}
 _cache_lock = threading.Lock()
@@ -240,7 +513,7 @@ def cached(key, producer, ttl=CACHE_TTL):
         hit = _cache.get(key)
         if hit and hit[0] > now:
             return hit[1]
-    value = producer()  # сеть — вне лока
+    value = producer()
     with _cache_lock:
         _cache[key] = (now + ttl, value)
     return value
@@ -264,13 +537,13 @@ STATE = {
     "last_check_time": 0,
     "last_error": "",
     "tg_offset": 0,
-    "target_status": {},   # target_id -> строка статуса
+    "target_status": {},   # "tg_id:target_id" -> строка
 }
-NOTIFIED = set()           # target_id, по которым уже слали «есть место» (notify-режим)
+NOTIFIED = set()           # "tg_id:target_id"
 
-TARGETS_LOCK = threading.Lock()
-ACTION_LOCK = threading.Lock()   # вокруг unselect+register (не даём двум записям пересечься)
-OWNER_ID = None                  # числовой Telegram id владельца (для доступа к мини-аппу)
+
+def stkey(tg_id, tid):
+    return f"{tg_id}:{tid}"
 
 
 def fmt_dur(sec):
@@ -281,54 +554,6 @@ def fmt_dur(sec):
     if m:
         return f"{m}м {s}с"
     return f"{s}с"
-
-
-# ============================================================
-# TARGETS store (JSON, персистентно)
-# ============================================================
-
-def load_targets():
-    try:
-        return json.loads(TARGETS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-
-
-def save_targets(targets):
-    try:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        TARGETS_FILE.write_text(
-            json.dumps(targets, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-    except OSError as e:
-        log.warning("save_targets: %s", e)
-
-
-def upsert_target(target):
-    with TARGETS_LOCK:
-        targets = load_targets()
-        for i, t in enumerate(targets):
-            if t.get("id") == target.get("id"):
-                targets[i] = target
-                break
-        else:
-            targets.append(target)
-        save_targets(targets)
-
-
-def set_target_field(tid, **fields):
-    with TARGETS_LOCK:
-        targets = load_targets()
-        for t in targets:
-            if t.get("id") == tid:
-                t.update(fields)
-        save_targets(targets)
-
-
-def delete_target(tid):
-    with TARGETS_LOCK:
-        targets = [t for t in load_targets() if t.get("id") != tid]
-        save_targets(targets)
 
 
 # ============================================================
@@ -344,34 +569,31 @@ def _tg_resolve_chat_id():
         return
     want = str(_tg_chat_id).lstrip("@").lower()
     try:
-        status, body = _request(
-            "GET", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
-        )
+        _, body = _request(
+            "GET", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates")
         for upd in reversed(json.loads(body).get("result", [])):
             chat = (upd.get("message") or upd.get("edited_message") or {}).get("chat", {})
             if str(chat.get("username", "")).lower() == want:
                 _tg_chat_id = str(chat["id"])
-                log.info("Telegram chat_id для @%s -> %s", want, _tg_chat_id)
                 return
-        log.warning("Не нашёл chat_id для %s. Пусть @%s напишет боту /start.",
-                    TELEGRAM_CHAT_ID, want)
     except Exception as e:
-        log.warning("getUpdates ошибка: %s", e)
+        log.warning("getUpdates: %s", e)
+
+
+def notify_user(chat_id, text):
+    log.info("TG[%s]: %s", chat_id, text.replace("\n", " | "))
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body={"chat_id": str(chat_id), "text": text,
+                            "disable_web_page_preview": True})
+    except Exception as e:
+        log.warning("notify_user %s: %s", chat_id, e)
 
 
 def notify(text):
-    log.info("TG: %s", text.replace("\n", " | "))
-    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id:
-        log.warning("Telegram не настроен — пропускаю отправку.")
-        return
-    try:
-        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-        payload = {"chat_id": _tg_chat_id, "text": text, "disable_web_page_preview": True}
-        status, body = _request("POST", url, json_body=payload)
-        if not (200 <= status < 300):
-            log.warning("Telegram send HTTP %s: %s", status, body[:200])
-    except Exception as e:
-        log.warning("Telegram send ошибка: %s", e)
+    notify_user(OWNER_ID or _tg_chat_id, text)
 
 
 def tg_api(method, **params):
@@ -380,6 +602,13 @@ def tg_api(method, **params):
         url += "?" + urllib.parse.urlencode(params)
     _, body = _request("GET", url)
     return json.loads(body)
+
+
+def tg_answer_callback(cid, text=""):
+    try:
+        tg_api("answerCallbackQuery", callback_query_id=cid, text=text)
+    except Exception:
+        pass
 
 
 def tg_drain():
@@ -393,19 +622,17 @@ def tg_drain():
         log.warning("tg_drain: %s", e)
 
 
-def send_app_button():
-    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id:
+def send_app_button(chat_id):
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
         return
     if not WEBAPP_URL:
-        notify("Мини-апп ещё не настроен (нет WEBAPP_URL). Пользуйся /targets /status.")
+        notify_user(chat_id, "Мини-апп не настроен (нет WEBAPP_URL).")
         return
     payload = {
-        "chat_id": _tg_chat_id,
-        "text": "🖥 Панель управления — предметы, потоки, цели:",
-        "reply_markup": {
-            "inline_keyboard": [[{"text": "Открыть мини-апп",
-                                  "web_app": {"url": WEBAPP_URL}}]]
-        },
+        "chat_id": str(chat_id),
+        "text": "🖥 Открой панель управления:",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "Открыть мини-апп", "web_app": {"url": WEBAPP_URL}}]]},
     }
     try:
         _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -414,18 +641,78 @@ def send_app_button():
         log.warning("send_app_button: %s", e)
 
 
+def notify_new_request(tg_id, name, username):
+    if not OWNER_ID or not TELEGRAM_BOT_TOKEN:
+        return
+    payload = {
+        "chat_id": str(OWNER_ID),
+        "text": f"🆕 Запрос доступа:\n{name or '—'} (@{username or '—'})\nid: {tg_id}",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "✅ Одобрить", "callback_data": f"ap:{tg_id}"},
+            {"text": "⛔ Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
+    }
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("notify_new_request: %s", e)
+
+
+# --- admin actions (общие для команд/кнопок/мини-аппа) ---
+
+def admin_approve(tg_id):
+    rec = user_get(tg_id)
+    if not rec:
+        return False, "нет такой заявки"
+    maxu = int(setting_get("max_users", MAX_USERS_DEFAULT))
+    if rec["status"] != "approved" and count_approved() >= maxu:
+        return False, f"лимит юзеров исчерпан ({maxu})"
+    user_set_status(tg_id, "approved")
+    drop_user_auth(tg_id)
+    notify_user(tg_id, "✅ Доступ одобрен! Открой мини-апп заново (/start).")
+    return True, "одобрен"
+
+
+def admin_block(tg_id):
+    if not user_get(tg_id):
+        return False, "нет такого юзера"
+    user_set_status(tg_id, "blocked")
+    drop_user_auth(tg_id)
+    notify_user(tg_id, "⛔ Доступ заблокирован.")
+    return True, "заблокирован"
+
+
+def broadcast(text):
+    ids = set(users_approved_ids())
+    if OWNER_ID:
+        ids.add(int(OWNER_ID))
+    for uid in ids:
+        notify_user(uid, "📢 " + text)
+    return len(ids)
+
+
+def users_text(only_pending=False):
+    us = users_list()
+    if only_pending:
+        us = [u for u in us if u["status"] == "pending"]
+    if not us:
+        return "Пусто."
+    lines = [f"👥 Пользователи ({len(us)}):"]
+    for u in us:
+        who = u.get("name") or u.get("username") or u["tg_id"]
+        lines.append(f"{u['status']} · {who} · id {u['tg_id']}")
+    return "\n".join(lines)
+
+
 def status_text():
     up = time.time() - STATE["start_time"]
     lines = ["📊 СТАТУС", f"Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
-             f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})"]
-    if STATE["last_check_time"]:
-        lines.append(f"Посл. проверка: {int(time.time() - STATE['last_check_time'])}с назад")
-    lines.append("")
-    lines.append("🎯 ЦЕЛИ:")
-    for t in load_targets():
+             f"Юзеров одобрено: {count_approved()} / {setting_get('max_users', MAX_USERS_DEFAULT)}",
+             f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})", "", "🎯 МОИ ЦЕЛИ:"]
+    for t in load_targets(OWNER_ID or 0):
         mark = "🟢" if t.get("enabled") else "⚪️"
         mode = "авто" if t.get("auto_register") else "уведомл."
-        st = STATE["target_status"].get(t.get("id"), "—")
+        st = STATE["target_status"].get(stkey(OWNER_ID, t.get("id")), "—")
         lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
     if STATE["last_error"]:
         lines.append(f"\nПосл. ошибка: {STATE['last_error']}")
@@ -437,27 +724,11 @@ def stats_text():
     rate = STATE["checks"] / (up / 60) if up > 0 else 0
     return "\n".join([
         "📈 АНАЛИТИКА",
-        f"Всего проверок: {STATE['checks']}",
-        f"Темп: {rate:.1f}/мин",
-        f"Активных целей: {sum(1 for t in load_targets() if t.get('enabled'))}",
-        f"Всего целей: {len(load_targets())}",
+        f"Всего проверок: {STATE['checks']} | темп {rate:.1f}/мин",
+        f"Юзеров: всего {len(users_list())}, одобрено {count_approved()}",
         f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
         f"Аптайм: {fmt_dur(up)}",
     ])
-
-
-def targets_text():
-    targets = load_targets()
-    if not targets:
-        return "Целей нет. Открой мини-апп (/app) и добавь."
-    lines = ["🎯 ЦЕЛИ:"]
-    for t in targets:
-        mark = "🟢вкл" if t.get("enabled") else "⚪️выкл"
-        mode = "авто-запись" if t.get("auto_register") else "уведомление"
-        st = STATE["target_status"].get(t.get("id"), "—")
-        lines.append(f"• {t.get('name')}")
-        lines.append(f"  поток {t.get('stream_code') or t.get('stream_id')} | {mark} | {mode} | {st}")
-    return "\n".join(lines)
 
 
 def poll_commands():
@@ -470,29 +741,70 @@ def poll_commands():
         return
     for upd in data.get("result", []):
         STATE["tg_offset"] = upd["update_id"] + 1
-        msg = upd.get("message") or upd.get("edited_message") or {}
-        chat = msg.get("chat") or {}
-        text = (msg.get("text") or "").strip()
-        if not text.startswith("/"):
-            continue
-        if _tg_chat_id and str(chat.get("id")) != str(_tg_chat_id):
-            log.warning("Игнорирую команду от чужого chat_id=%s", chat.get("id"))
-            continue
-        cmd = text.split()[0].lstrip("/").split("@")[0].lower()
-        if cmd in ("status", "start"):
-            notify(status_text())
-        elif cmd == "stats":
-            notify(stats_text())
-        elif cmd == "targets":
-            notify(targets_text())
-        elif cmd == "app":
-            send_app_button()
-        elif cmd == "help":
-            notify("Команды:\n/app — мини-апп (предметы, потоки, цели)\n"
-                   "/status — статус + цели\n/targets — список целей\n"
-                   "/stats — аналитика\n/help — помощь")
+        try:
+            _handle_update(upd)
+        except Exception as e:
+            log.warning("update handle: %s", e)
+
+
+def _handle_update(upd):
+    is_owner = lambda i: OWNER_ID and str(i) == str(OWNER_ID)
+
+    cq = upd.get("callback_query")
+    if cq:
+        frm = str((cq.get("from") or {}).get("id"))
+        d = cq.get("data", "")
+        if is_owner(frm) and (d.startswith("ap:") or d.startswith("bl:")):
+            tid = d.split(":", 1)[1]
+            ok, msg = admin_approve(tid) if d.startswith("ap:") else admin_block(tid)
+            tg_answer_callback(cq.get("id"), msg)
+            notify(f"{'✅' if ok else '⚠️'} {tid}: {msg}")
         else:
-            notify(f"Неизвестная команда: /{cmd}\n/help — список")
+            tg_answer_callback(cq.get("id"), "нет прав")
+        return
+
+    msg = upd.get("message") or upd.get("edited_message") or {}
+    sender = str((msg.get("from") or {}).get("id") or (msg.get("chat") or {}).get("id"))
+    text = (msg.get("text") or "").strip()
+    if not text.startswith("/"):
+        return
+    cmd = text.split()[0].lstrip("/").split("@")[0].lower()
+    arg = text.split(" ", 1)[1].strip() if " " in text else ""
+
+    if cmd in ("start", "app"):
+        send_app_button(sender)
+        return
+    if not is_owner(sender):
+        notify_user(sender, "Открой мини-апп кнопкой ниже и запроси доступ.")
+        send_app_button(sender)
+        return
+
+    # ---- команды владельца ----
+    if cmd == "status":
+        notify(status_text())
+    elif cmd == "stats":
+        notify(stats_text())
+    elif cmd in ("users", "pending"):
+        notify(users_text(only_pending=(cmd == "pending")))
+    elif cmd == "broadcast":
+        notify(f"Отправлено {broadcast(arg)} юзерам." if arg else "Использование: /broadcast текст")
+    elif cmd == "setmax":
+        if arg.isdigit():
+            setting_set("max_users", arg)
+            notify(f"Лимит юзеров: {arg}")
+        else:
+            notify("Использование: /setmax N")
+    elif cmd == "approve":
+        ok, m = admin_approve(arg) if arg.isdigit() else (False, "id?")
+        notify(f"{arg}: {m}")
+    elif cmd == "block":
+        ok, m = admin_block(arg) if arg.isdigit() else (False, "id?")
+        notify(f"{arg}: {m}")
+    elif cmd == "help":
+        notify("Владелец:\n/app — мини-апп\n/status /stats\n/users /pending\n"
+               "/approve <id> /block <id>\n/broadcast <текст>\n/setmax <N>")
+    else:
+        notify(f"Неизвестная команда: /{cmd}")
 
 
 def wait(seconds):
@@ -506,13 +818,13 @@ def wait(seconds):
 
 
 # ============================================================
-# NARXOZ API helpers
+# NARXOZ API helpers (per-user auth)
 # ============================================================
 
 def norm(s):
     if s is None:
         return ""
-    return re.sub(r"\s+", " ", str(s).replace(" ", " ")).strip().lower()
+    return re.sub(r"\s+", " ", str(s).replace(" ", " ")).strip().lower()
 
 
 def teacher_name(stream):
@@ -546,39 +858,63 @@ def stream_seats(stream):
 
 
 def streams_url(t):
-    return (
-        f"{BASE_URL}/api/individual-curriculums/{t['curriculum_id']}"
-        f"/curriculum/academic-streams?"
-        + urllib.parse.urlencode({
-            "subjectId": t["subject_id"],
-            "studyYearsId": t["study_years_id"],
-            "period": t.get("period") or 1,
-        })
-    )
+    return (f"{BASE_URL}/api/individual-curriculums/{t['curriculum_id']}"
+            f"/curriculum/academic-streams?"
+            + urllib.parse.urlencode({
+                "subjectId": t["subject_id"],
+                "studyYearsId": t["study_years_id"],
+                "period": t.get("period") or 1,
+            }))
 
 
-def _fetch_streams_raw(t):
-    data = AUTH.call("GET", streams_url(t))
+def _fetch_streams_raw(auth, t):
+    data = auth.call("GET", streams_url(t))
     return data if isinstance(data, list) else (data.get("content") or [])
 
 
-def fetch_streams(t, fresh=False):
-    """Потоки предмета. fresh=True (монитор) — всегда свежие; иначе из TTL-кэша."""
+def fetch_streams(auth, t, fresh=False):
+    key = f"{auth.uid}:streams:{t['subject_id']}"
     if fresh:
-        streams = _fetch_streams_raw(t)
+        streams = _fetch_streams_raw(auth, t)
         with _cache_lock:
-            _cache["streams:" + str(t["subject_id"])] = (time.time() + CACHE_TTL, streams)
+            _cache[key] = (time.time() + CACHE_TTL, streams)
         return streams
-    return cached("streams:" + str(t["subject_id"]), lambda: _fetch_streams_raw(t))
+    return cached(key, lambda: _fetch_streams_raw(auth, t))
 
 
-def fetch_all_streams(subjects):
-    """Параллельно тянет потоки по всем предметам (кэш + пул потоков)."""
-    return list(_pool.map(lambda s: (s, fetch_streams(s)), subjects))
+def fetch_all_streams(auth, subjects):
+    return list(_pool.map(lambda s: (s, fetch_streams(auth, s)), subjects))
+
+
+def _all_subjects_raw(auth):
+    curriculums = auth.call("GET", f"{BASE_URL}/api/individual-curriculums")
+
+    def subjects_of(cur):
+        cid = cur["id"]
+        rows = auth.call("GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects")
+        out = []
+        for row in rows:
+            subj = row.get("subject") or {}
+            name = subj.get("nameRu") or subj.get("nameEn") or subj.get("nameKz") or ""
+            out.append({
+                "curriculum_id": cid, "icsid": row["id"], "subject_id": row["subjectId"],
+                "study_years_id": row["studyYearsId"], "period": row.get("studyPeriod") or 1,
+                "name": name, "current_stream_id": row.get("academicStreamId"),
+                "current_stream_code": (row.get("academicStream") or {}).get("code"),
+            })
+        return out
+
+    result = []
+    for part in _pool.map(subjects_of, curriculums):
+        result.extend(part)
+    return result
+
+
+def all_subjects(auth):
+    return cached(f"{auth.uid}:subjects", lambda: _all_subjects_raw(auth))
 
 
 def matches_fuzzy(stream, t):
-    """Матч по код+препод+расписание (для дефолтной цели: код не уникален)."""
     if norm(stream.get("code")) != norm(t.get("stream_code")):
         return False
     tname = norm(teacher_name(stream))
@@ -589,18 +925,15 @@ def matches_fuzzy(stream, t):
     want_day, want_room = norm(t.get("day")), norm(t.get("room"))
     want_bld = norm(t.get("building"))
     for wt in want_times:
-        ok = any(
-            norm(day) == want_day and tt == wt and norm(room) == want_room
-            and (not want_bld or want_bld in norm(bld))
-            for (day, tt, room, bld) in slots
-        )
+        ok = any(norm(day) == want_day and tt == wt and norm(room) == want_room
+                 and (not want_bld or want_bld in norm(bld))
+                 for (day, tt, room, bld) in slots)
         if not ok:
             return False
     return True
 
 
 def pick_stream(streams, t):
-    """Возвращает нужный поток или None (ещё не открыт / не найден)."""
     if t.get("stream_id"):
         for s in streams:
             if s.get("id") == t["stream_id"]:
@@ -608,172 +941,91 @@ def pick_stream(streams, t):
         return None
     if t.get("match") == "fuzzy":
         ms = [s for s in streams if matches_fuzzy(s, t)]
-        if len(ms) > 1:
-            log.error("Цель '%s': под fuzzy подходит %d потоков — уточни.", t.get("name"), len(ms))
-            return None
-        return ms[0] if ms else None
+        return ms[0] if len(ms) == 1 else None
     code = norm(t.get("stream_code"))
     ms = [s for s in streams if norm(s.get("code")) == code]
-    if len(ms) > 1:
-        log.warning("Цель '%s': код %s не уникален (%d) — беру первый.",
-                    t.get("name"), t.get("stream_code"), len(ms))
     return ms[0] if ms else None
 
 
-def unselect(icsid):
-    AUTH.call("PUT", f"{BASE_URL}/api/individual-curriculums/unselect-stream?"
+def unselect(auth, icsid):
+    auth.call("PUT", f"{BASE_URL}/api/individual-curriculums/unselect-stream?"
               + urllib.parse.urlencode({"individualCurriculumSubjectId": icsid}))
 
 
-def register(curriculum_id, academic_stream_id):
-    AUTH.call("PUT", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/register?"
+def register(auth, curriculum_id, academic_stream_id):
+    auth.call("PUT", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/register?"
               + urllib.parse.urlencode({
                   "academicStreamId": academic_stream_id,
-                  "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID,
-              }))
+                  "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID}))
 
 
-def grab_stream(icsid, curriculum_id, new_id, old_id, label):
-    """unselect текущего -> register нового; при неудаче откат в старый.
-    Возвращает (ok, message)."""
-    with ACTION_LOCK:
-        log.warning("СНИМАЮСЬ (icsid=%s) -> РЕГИСТРИРУЮ %s (%s)", icsid, label, new_id)
-        unselect(icsid)
+def grab_stream(auth, icsid, curriculum_id, new_id, old_id, label):
+    with auth.lock:  # на юзера: не даём двум записям пересечься
+        log.warning("[%s] СНИМАЮСЬ (icsid=%s) -> РЕГИСТРИРУЮ %s", auth.uid, icsid, label)
+        unselect(auth, icsid)
         try:
-            register(curriculum_id, new_id)
-            cache_clear()  # регистрация изменила данные — сбрасываем кэш
+            register(auth, curriculum_id, new_id)
+            cache_clear(f"{auth.uid}:")
             return True, f"Зарегистрирован на {label}."
         except ApiError as e:
-            log.error("Register не удался: %s", e)
             if old_id:
                 try:
-                    register(curriculum_id, old_id)
+                    register(auth, curriculum_id, old_id)
                     return False, (f"Место было, но регистрация на {label} не прошла "
                                    f"({e.status}). Вернулся в старый поток.")
                 except ApiError as e2:
-                    return False, (f"❗️СРОЧНО: не записался на {label} И не вернулся в "
-                                   f"старый поток ({e2.status}). Проверь вручную!")
+                    return False, (f"❗️СРОЧНО: не записался на {label} и не вернулся "
+                                   f"в старый ({e2.status}). Проверь вручную!")
             return False, f"Регистрация на {label} не прошла ({e.status})."
 
 
 # ============================================================
-# DISCOVERY (для сидирования дефолтной цели)
+# MONITOR
 # ============================================================
 
-def _all_subjects_raw():
-    curriculums = AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums")
-
-    def subjects_of(cur):
-        cid = cur["id"]
-        rows = AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects")
-        out = []
-        for row in rows:
-            subj = row.get("subject") or {}
-            name = subj.get("nameRu") or subj.get("nameEn") or subj.get("nameKz") or ""
-            out.append({
-                "curriculum_id": cid,
-                "icsid": row["id"],
-                "subject_id": row["subjectId"],
-                "study_years_id": row["studyYearsId"],
-                "period": row.get("studyPeriod") or 1,
-                "name": name,
-                "current_stream_id": row.get("academicStreamId"),
-                "current_stream_code": (row.get("academicStream") or {}).get("code"),
-            })
-        return out
-
-    result = []
-    for part in _pool.map(subjects_of, curriculums):  # планы — параллельно
-        result.extend(part)
-    return result
-
-
-def all_subjects():
-    """Плоский список всех предметов (TTL-кэш)."""
-    return cached("subjects", _all_subjects_raw)
-
-
-def seed_default_target():
-    """Заводит хардкодную цель при первом старте (если её ещё нет)."""
-    if any(t.get("id") == "default" for t in load_targets()):
-        return
-    want = norm(TARGET_SUBJECT)
-    subj = next((s for s in all_subjects() if want and want in norm(s["name"])), None)
-    if not subj:
-        log.warning("Дефолтная цель: предмет '%s' не найден — пропускаю сид.", TARGET_SUBJECT)
-        return
-    target = {
-        "id": "default",
-        "name": subj["name"],
-        "curriculum_id": subj["curriculum_id"],
-        "icsid": subj["icsid"],
-        "subject_id": subj["subject_id"],
-        "study_years_id": subj["study_years_id"],
-        "period": subj["period"],
-        "current_stream_id": subj["current_stream_id"],
-        "stream_id": None,           # определим при первом матче (код не уникален)
-        "stream_code": TARGET_CODE,
-        "teacher": TARGET_TEACHER,
-        "day": TARGET_DAY,
-        "times": TARGET_TIMES,
-        "room": TARGET_ROOM,
-        "building": TARGET_BUILDING,
-        "match": "fuzzy",
-        "auto_register": True,
-        "enabled": True,
-    }
-    upsert_target(target)
-    log.info("Дефолтная цель заведена: %s (%s)", subj["name"], TARGET_CODE)
-
-
-# ============================================================
-# MONITOR: обработка одной цели
-# ============================================================
-
-def process_target(t):
+def process_target(auth, tg_id, t):
     tid = t.get("id")
-    streams = fetch_streams(t, fresh=True)  # монитору нужны живые места
+    k = stkey(tg_id, tid)
+    streams = fetch_streams(auth, t, fresh=True)
     s = pick_stream(streams, t)
     if s is None:
-        STATE["target_status"][tid] = "поток не открыт"
-        NOTIFIED.discard(tid)
+        STATE["target_status"][k] = "поток не открыт"
+        NOTIFIED.discard(k)
         return
     students, capacity, free = stream_seats(s)
-    STATE["target_status"][tid] = f"{students}/{capacity} своб.{free}"
+    STATE["target_status"][k] = f"{students}/{capacity} своб.{free}"
 
     if s["id"] == t.get("current_stream_id"):
-        STATE["target_status"][tid] = f"записан ✓ ({students}/{capacity})"
+        STATE["target_status"][k] = f"записан ✓ ({students}/{capacity})"
         if t.get("enabled"):
-            set_target_field(tid, enabled=False)
-            notify(f"✅ Уже записан на {t.get('stream_code') or t.get('name')} — цель выключена.")
+            set_target_field(tg_id, tid, enabled=False)
+            notify_user(tg_id, f"✅ Уже записан на {t.get('stream_code') or t.get('name')}.")
         return
 
     if free <= 0:
-        NOTIFIED.discard(tid)
+        NOTIFIED.discard(k)
         return
 
     label = t.get("stream_code") or s.get("code") or t.get("name")
     if t.get("auto_register"):
-        notify(f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
-        ok, message = grab_stream(t["icsid"], t["curriculum_id"], s["id"],
+        notify_user(tg_id, f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
+        ok, message = grab_stream(auth, t["icsid"], t["curriculum_id"], s["id"],
                                   t.get("current_stream_id"), label)
-        notify(("✅ " if ok else "⚠️ ") + message)
+        notify_user(tg_id, ("✅ " if ok else "⚠️ ") + message)
         if ok:
-            set_target_field(tid, enabled=False, current_stream_id=s["id"])
-            STATE["target_status"][tid] = "записан ✓"
-    else:
-        if tid not in NOTIFIED:
-            NOTIFIED.add(tid)
-            notify(f"🔔 Появилось место: {label} ({students}/{capacity}, своб.{free}).\n"
-                   f"Открой мини-апп чтобы записаться: /app")
+            set_target_field(tg_id, tid, enabled=False, current_stream_id=s["id"])
+            STATE["target_status"][k] = "записан ✓"
+    elif k not in NOTIFIED:
+        NOTIFIED.add(k)
+        notify_user(tg_id, f"🔔 Появилось место: {label} ({students}/{capacity}, своб.{free}).\n"
+                           f"Открой мини-апп чтобы записаться: /app")
 
 
 # ============================================================
-# HTTP SERVER + MINI APP API
+# MINI APP API
 # ============================================================
 
 def verify_init_data(init_data):
-    """Проверяет подпись Telegram WebApp initData. Возвращает user dict или None."""
     if not init_data or not TELEGRAM_BOT_TOKEN:
         return None
     try:
@@ -794,33 +1046,22 @@ def verify_init_data(init_data):
         return None
 
 
-def api_streams(q):
-    t = {
-        "curriculum_id": q["curriculum_id"][0],
-        "subject_id": q["subject_id"][0],
-        "study_years_id": q["study_years_id"][0],
-        "period": q.get("period", ["1"])[0],
-    }
+def api_streams(auth, q):
+    t = {"curriculum_id": q["curriculum_id"][0], "subject_id": q["subject_id"][0],
+         "study_years_id": q["study_years_id"][0], "period": q.get("period", ["1"])[0]}
     out = []
-    for s in fetch_streams(t):
+    for s in fetch_streams(auth, t):
         students, capacity, free = stream_seats(s)
-        out.append({
-            "id": s.get("id"),
-            "code": s.get("code"),
-            "teacher": teacher_name(s),
-            "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
-            "students": students,
-            "capacity": capacity,
-            "free": free,
-        })
+        out.append({"id": s.get("id"), "code": s.get("code"), "teacher": teacher_name(s),
+                    "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
+                    "students": students, "capacity": capacity, "free": free})
     return out
 
 
-def api_my():
-    """Мои текущие регистрации + слоты расписания (параллельно, из кэша)."""
-    subjects = all_subjects()
+def api_my(auth):
+    subjects = all_subjects(auth)
     registered = [s for s in subjects if s.get("current_stream_id")]
-    streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(registered)}
+    streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(auth, registered)}
     out = []
     for s in subjects:
         item = {"name": s["name"], "code": s.get("current_stream_code"),
@@ -861,43 +1102,35 @@ WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
 
 
 def _cand_pref(c, profile):
-    """Меньше = предпочтительнее. Чтобы первое найденное решение было хорошим."""
     days = set(d for (d, _s, _e) in c["m"])
     if profile == "work":
         if days and days <= {"SATURDAY"}:
             return 0
         morning = all(e <= 13 * 60 for (d, _s, e) in c["m"] if d in WEEKDAYS)
         return 1 if morning else 2
-    return len(days)  # study: кандидат на меньшем числе дней — лучше
+    return len(days)
 
 
-def api_plan(profile):
-    """Эвристический подбор расписания: по одному потоку на предмет, без
-    пересечений, под профиль. profile: 'work' (максимум суббота, будни —
-    единым утренним/вечерним блоком) или 'study' (плотно, минимум дней).
-    Возвращает предложение — регистрация остаётся ручной (необратимо)."""
+def api_plan(auth, profile):
     cand_lists = []
-    for s, streams in fetch_all_streams(all_subjects()):
+    for s, streams in fetch_all_streams(auth, all_subjects(auth)):
         cands = []
         for x in streams:
             _st, _cap, free = stream_seats(x)
             is_cur = x.get("id") == s.get("current_stream_id")
             if free > 0 or is_cur:
-                cands.append({
-                    "subject": s["name"], "code": x.get("code"),
-                    "stream_id": x.get("id"), "current": is_cur, "free": free,
-                    "m": _slot_minutes(schedule_slots(x)),
-                })
+                cands.append({"subject": s["name"], "code": x.get("code"),
+                              "stream_id": x.get("id"), "current": is_cur, "free": free,
+                              "m": _slot_minutes(schedule_slots(x))})
         if cands:
-            # порядок под профиль -> первое найденное решение уже хорошее (важно при отсечке)
             cands.sort(key=lambda c: _cand_pref(c, profile))
             cand_lists.append(cands)
 
     order = sorted(cand_lists, key=len)
     best = {"score": None}
     nodes = [0]
-    CAP = 20000            # ponytail: предел перебора; кандидаты упорядочены — отсечка не вредит
-    deadline = time.time() + 2.0   # и жёсткий бюджет по времени, чтобы не грузить CPU
+    CAP = 20000
+    deadline = time.time() + 2.0
 
     def score(chosen):
         placed = [c for c in chosen if c]
@@ -934,7 +1167,7 @@ def api_plan(profile):
         for cand in order[i]:
             if not _conflict(cand["m"], occupied):
                 bt(i + 1, chosen + [cand], occupied + cand["m"])
-        bt(i + 1, chosen + [None], occupied)  # пропустить предмет
+        bt(i + 1, chosen + [None], occupied)
 
     bt(0, [], [])
 
@@ -944,12 +1177,10 @@ def api_plan(profile):
 
     assignment = []
     for cand in best.get("chosen", []):
-        if cand:
-            assignment.append({"subject": cand["subject"], "code": cand["code"],
-                               "stream_id": cand["stream_id"], "current": cand["current"],
-                               "free": cand["free"], "slots": fmt(cand["m"])})
-        else:
-            assignment.append({"unplaced": True})
+        assignment.append(
+            {"subject": cand["subject"], "code": cand["code"], "stream_id": cand["stream_id"],
+             "current": cand["current"], "free": cand["free"], "slots": fmt(cand["m"])}
+            if cand else {"unplaced": True})
     _sc, unplaced, days = best.get("meta", (0, 0, []))
     return {"profile": profile, "assignment": assignment, "days": days,
             "unplaced": unplaced, "capped": stopped[0]}
@@ -970,18 +1201,21 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
-    def _auth(self):
+    def _ctx(self):
         user = verify_init_data(self.headers.get("X-Init-Data", ""))
         if not user:
             return None
-        if OWNER_ID and str(user.get("id")) != str(OWNER_ID):
-            return None
-        return user
+        tg_id = user.get("id")
+        is_owner = OWNER_ID and str(tg_id) == str(OWNER_ID)
+        rec = None if is_owner else user_get(tg_id)
+        status = "approved" if is_owner else (rec["status"] if rec else "none")
+        return {"tg_id": tg_id, "user": user, "status": status, "admin": bool(is_owner)}
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(length) or b"{}") if length else {}
 
+    # ---- GET ----
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         if u.path in ("/", "/index.html"):
@@ -992,62 +1226,134 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, raw=html, ctype="text/html; charset=utf-8")
         if u.path == "/health":
             return self._send(200, {"ok": True})
-        if u.path.startswith("/api/"):
-            if not self._auth():
-                return self._send(401, {"error": "unauthorized"})
-            q = urllib.parse.parse_qs(u.query)
-            try:
-                if u.path == "/api/subjects":
-                    return self._send(200, {"subjects": all_subjects()})
-                if u.path == "/api/streams":
-                    return self._send(200, {"streams": api_streams(q)})
-                if u.path == "/api/my":
-                    return self._send(200, {"items": api_my()})
-                if u.path == "/api/plan":
-                    return self._send(200, api_plan(q.get("profile", ["study"])[0]))
-                if u.path == "/api/targets":
-                    return self._send(200, {"targets": load_targets(),
-                                            "status": STATE["target_status"]})
-            except Exception as e:
-                log.warning("API GET %s: %s", u.path, e)
-                return self._send(500, {"error": str(e)})
+        if not u.path.startswith("/api/"):
+            return self._send(404, {"error": "not found"})
+
+        ctx = self._ctx()
+        if not ctx:
+            return self._send(401, {"error": "unauthorized"})
+        q = urllib.parse.parse_qs(u.query)
+        try:
+            if u.path == "/api/me":
+                out = {"status": ctx["status"], "admin": ctx["admin"],
+                       "name": ctx["user"].get("first_name")}
+                if ctx["admin"]:
+                    out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
+                    out["approved"] = count_approved()
+                return self._send(200, out)
+            if u.path == "/api/admin/users":
+                if not ctx["admin"]:
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"users": users_list(),
+                                        "max_users": int(setting_get("max_users", MAX_USERS_DEFAULT)),
+                                        "approved": count_approved()})
+            # --- дальше нужен approved + рабочий auth ---
+            if ctx["status"] != "approved":
+                return self._send(403, {"error": "not_approved", "status": ctx["status"]})
+            auth = get_auth_for(ctx["tg_id"])
+            if not auth:
+                return self._send(403, {"error": "not_approved", "status": ctx["status"]})
+            if u.path == "/api/subjects":
+                return self._send(200, {"subjects": all_subjects(auth)})
+            if u.path == "/api/streams":
+                return self._send(200, {"streams": api_streams(auth, q)})
+            if u.path == "/api/my":
+                return self._send(200, {"items": api_my(auth)})
+            if u.path == "/api/plan":
+                return self._send(200, api_plan(auth, q.get("profile", ["study"])[0]))
+            if u.path == "/api/targets":
+                return self._send(200, {"targets": load_targets(ctx["tg_id"]),
+                                        "status": STATE["target_status"],
+                                        "prefix": f"{ctx['tg_id']}:"})
+        except Exception as e:
+            log.warning("API GET %s: %s", u.path, e)
+            return self._send(500, {"error": str(e)})
         return self._send(404, {"error": "not found"})
 
+    # ---- POST ----
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if not self._auth():
+        if not u.path.startswith("/api/"):
+            return self._send(404, {"error": "not found"})
+        ctx = self._ctx()
+        if not ctx:
             return self._send(401, {"error": "unauthorized"})
         try:
             body = self._body()
+            tg_id = ctx["tg_id"]
+
+            if u.path == "/api/request-access":
+                if ctx["status"] == "blocked":
+                    return self._send(403, {"error": "blocked"})
+                nu = (body.get("narxoz_username") or "").strip()
+                np = body.get("narxoz_password") or ""
+                if not nu or not np:
+                    return self._send(400, {"error": "need_credentials"})
+                try:
+                    Auth(nu, np, uid=str(tg_id)).login()   # проверяем, что логин рабочий
+                except Exception:
+                    return self._send(400, {"error": "bad_credentials"})
+                name = body.get("name") or ctx["user"].get("first_name")
+                rec = user_upsert_request(tg_id, ctx["user"].get("username"), name, nu, enc(np))
+                drop_user_auth(tg_id)
+                if rec and rec["status"] == "approved":
+                    return self._send(200, {"ok": True, "status": "approved"})
+                notify_new_request(tg_id, name, ctx["user"].get("username"))
+                return self._send(200, {"ok": True, "status": "pending"})
+
+            # ---- admin ----
+            if u.path.startswith("/api/admin/"):
+                if not ctx["admin"]:
+                    return self._send(403, {"error": "forbidden"})
+                if u.path == "/api/admin/approve":
+                    ok, m = admin_approve(body["tg_id"])
+                    return self._send(200, {"ok": ok, "message": m})
+                if u.path == "/api/admin/block":
+                    ok, m = admin_block(body["tg_id"])
+                    return self._send(200, {"ok": ok, "message": m})
+                if u.path == "/api/admin/delete":
+                    user_delete(body["tg_id"])
+                    drop_user_auth(body["tg_id"])
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/admin/setmax":
+                    setting_set("max_users", int(body["max_users"]))
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/admin/broadcast":
+                    n = broadcast((body.get("text") or "").strip())
+                    return self._send(200, {"ok": True, "sent": n})
+
+            # ---- всё остальное: только approved ----
+            if ctx["status"] != "approved":
+                return self._send(403, {"error": "not_approved", "status": ctx["status"]})
+            auth = get_auth_for(tg_id)
+            if not auth:
+                return self._send(403, {"error": "not_approved", "status": ctx["status"]})
+
             if u.path == "/api/register":
-                ok, message = grab_stream(
-                    body["icsid"], body["curriculum_id"], body["stream_id"],
-                    body.get("old_stream_id"), body.get("label") or body["stream_id"],
-                )
-                notify(("✅ " if ok else "⚠️ ") + message)
+                ok, message = grab_stream(auth, body["icsid"], body["curriculum_id"],
+                                          body["stream_id"], body.get("old_stream_id"),
+                                          body.get("label") or body["stream_id"])
+                notify_user(tg_id, ("✅ " if ok else "⚠️ ") + message)
                 return self._send(200, {"ok": ok, "message": message})
             if u.path == "/api/targets":
                 tid = uuid.uuid4().hex[:8]
-                target = {
-                    "id": tid, "match": "id", "enabled": True,
-                    "auto_register": bool(body.get("auto_register", True)),
-                }
-                for k in ("name", "curriculum_id", "icsid", "subject_id",
-                          "study_years_id", "period", "current_stream_id",
-                          "stream_id", "stream_code"):
-                    target[k] = body.get(k)
-                upsert_target(target)
+                target = {"id": tid, "match": "id", "enabled": True,
+                          "auto_register": bool(body.get("auto_register", True))}
+                for key in ("name", "curriculum_id", "icsid", "subject_id", "study_years_id",
+                            "period", "current_stream_id", "stream_id", "stream_code"):
+                    target[key] = body.get(key)
+                upsert_target(tg_id, target)
                 return self._send(200, {"ok": True, "id": tid})
             if u.path == "/api/targets/toggle":
-                set_target_field(body["id"], enabled=bool(body.get("enabled")))
+                set_target_field(tg_id, body["id"], enabled=bool(body.get("enabled")))
                 return self._send(200, {"ok": True})
             if u.path == "/api/targets/mode":
-                set_target_field(body["id"], auto_register=bool(body.get("auto_register")))
+                set_target_field(tg_id, body["id"], auto_register=bool(body.get("auto_register")))
                 return self._send(200, {"ok": True})
             if u.path == "/api/targets/delete":
-                delete_target(body["id"])
-                NOTIFIED.discard(body["id"])
-                STATE["target_status"].pop(body["id"], None)
+                delete_target(tg_id, body["id"])
+                NOTIFIED.discard(stkey(tg_id, body["id"]))
+                STATE["target_status"].pop(stkey(tg_id, body["id"]), None)
                 return self._send(200, {"ok": True})
         except Exception as e:
             log.warning("API POST %s: %s", u.path, e)
@@ -1062,8 +1368,58 @@ def start_http_server():
 
 
 # ============================================================
+# OWNER: сид дефолтной цели + миграция targets.json
+# ============================================================
+
+def migrate_targets_json():
+    if not OWNER_ID or not TARGETS_FILE.exists():
+        return
+    if load_targets(OWNER_ID):
+        return
+    try:
+        for t in json.loads(TARGETS_FILE.read_text(encoding="utf-8")):
+            if t.get("id"):
+                upsert_target(OWNER_ID, t)
+        log.info("targets.json импортирован в БД для владельца.")
+    except Exception as e:
+        log.warning("migrate_targets_json: %s", e)
+
+
+def seed_default_target():
+    if not OWNER_ID:
+        return
+    if any(t.get("id") == "default" for t in load_targets(OWNER_ID)):
+        return
+    want = norm(TARGET_SUBJECT)
+    subj = next((s for s in all_subjects(AUTH) if want and want in norm(s["name"])), None)
+    if not subj:
+        log.warning("Дефолтная цель: предмет '%s' не найден.", TARGET_SUBJECT)
+        return
+    upsert_target(OWNER_ID, {
+        "id": "default", "name": subj["name"], "curriculum_id": subj["curriculum_id"],
+        "icsid": subj["icsid"], "subject_id": subj["subject_id"],
+        "study_years_id": subj["study_years_id"], "period": subj["period"],
+        "current_stream_id": subj["current_stream_id"], "stream_id": None,
+        "stream_code": TARGET_CODE, "teacher": TARGET_TEACHER, "day": TARGET_DAY,
+        "times": TARGET_TIMES, "room": TARGET_ROOM, "building": TARGET_BUILDING,
+        "match": "fuzzy", "auto_register": True, "enabled": True,
+    })
+    log.info("Дефолтная цель заведена: %s (%s)", subj["name"], TARGET_CODE)
+
+
+# ============================================================
 # MAIN LOOP
 # ============================================================
+
+def monitored_user_ids():
+    ids = []
+    if OWNER_ID:
+        ids.append(int(OWNER_ID))
+    for uid in users_approved_ids():
+        if uid not in ids:
+            ids.append(uid)
+    return ids
+
 
 def main():
     global AUTH, OWNER_ID
@@ -1071,65 +1427,64 @@ def main():
         raise SystemExit("Заполни NARXOZ_USERNAME и NARXOZ_PASSWORD (в .env).")
 
     STATE["start_time"] = time.time()
+    migrate()
     log.info("=" * 70)
-    log.info("NARXOZ AUTO STREAM BOT + Mini App")
-    log.info("WEBAPP_URL=%s | HTTP_PORT=%d | интервал=%ss",
-             WEBAPP_URL or "(не задан)", HTTP_PORT, CHECK_INTERVAL)
+    log.info("NARXOZ AUTO STREAM BOT + Mini App (мультиюзер)")
+    log.info("WEBAPP_URL=%s | HTTP_PORT=%d | шифрование=%s",
+             WEBAPP_URL or "(нет)", HTTP_PORT, "on" if _fernet else "OFF")
     log.info("=" * 70)
 
     _tg_resolve_chat_id()
     tg_drain()
-    if _tg_chat_id and str(_tg_chat_id).lstrip("-").isdigit():
-        OWNER_ID = str(_tg_chat_id)
+    OWNER_ID = ADMIN_ID or (_tg_chat_id if str(_tg_chat_id).lstrip("-").isdigit() else None)
 
-    AUTH = Auth(USERNAME, PASSWORD)
+    AUTH = Auth(USERNAME, PASSWORD, uid=str(OWNER_ID or "owner"))
     AUTH.login()
+    migrate_targets_json()
     seed_default_target()
     start_http_server()
 
-    notify("🤖 Бот запущен.\nКоманды: /app /status /targets /stats /help"
-           + ("" if WEBAPP_URL else "\n(мини-апп без WEBAPP_URL недоступен)"))
+    notify("🤖 Бот запущен (мультиюзер).\nВладелец: /app /status /users /broadcast /setmax /help")
 
     while True:
         STATE["checks"] += 1
         check = STATE["checks"]
         try:
-            targets = [t for t in load_targets() if t.get("enabled")]
-            for t in targets:
-                process_target(t)
+            active = 0
+            for uid in monitored_user_ids():
+                auth = get_auth_for(uid)
+                if not auth:
+                    continue
+                try:
+                    targets = [t for t in load_targets(uid) if t.get("enabled")]
+                    for t in targets:
+                        process_target(auth, uid, t)
+                    active += len(targets)
+                except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
+                    log.warning("[user %s] сеть/сервер: %s", uid, str(e)[:120])
+                except Exception as e:
+                    log.exception("[user %s] ошибка: %s", uid, e)
             STATE["consec_errors"] = 0
             STATE["last_check_time"] = time.time()
-            if targets:
-                log.info("CHECK #%d | целей: %d | %s", check, len(targets),
-                         " ; ".join(f"{t.get('stream_code') or t.get('name')}="
-                                    f"{STATE['target_status'].get(t.get('id'), '?')}"
-                                    for t in targets))
+            if active:
+                log.info("CHECK #%d | активных целей: %d", check, active)
             wait(CHECK_INTERVAL)
         except KeyboardInterrupt:
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
-            STATE["errors_total"] += 1
-            STATE["consec_errors"] += 1
-            STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"
-            backoff = min(CHECK_INTERVAL * STATE["consec_errors"], 60)
-            log.warning("CHECK #%d сеть/сервер недоступен (%d подряд): %s — повтор через %ds",
-                        check, STATE["consec_errors"], STATE["last_error"], int(backoff))
-            if STATE["consec_errors"] == 5:
-                notify(f"⚠️ 5 ошибок подряд (сеть/сервер), продолжаю.\nПосл.: {STATE['last_error']}")
-            wait(backoff)
         except Exception as e:
             STATE["errors_total"] += 1
             STATE["consec_errors"] += 1
             STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"
-            log.exception("CHECK #%d непредвиденная ошибка: %s", check, e)
-            wait(CHECK_INTERVAL)
+            backoff = min(CHECK_INTERVAL * max(STATE["consec_errors"], 1), 60)
+            log.exception("CHECK #%d цикл упал: %s — повтор через %ds", check, e, int(backoff))
+            wait(backoff)
 
 
 if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        log.info("Остановлено пользователем (Ctrl+C).")
+        log.info("Остановлено (Ctrl+C).")
     except Exception as e:
         log.exception("Критическая ошибка: %s", e)
         notify(f"❗️Бот упал: {e}")

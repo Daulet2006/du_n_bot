@@ -18,14 +18,11 @@
     --green:#1db954; --red:#e5484d; --amber:#e0a100;
   }
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;
-    background:var(--bg);color:var(--text);padding-bottom:40px}
-  header{position:sticky;top:0;z-index:5;background:var(--bg);
-    padding:12px 12px 0;border-bottom:1px solid var(--line)}
+  body{margin:0;font:15px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);padding-bottom:40px}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 12px 0;border-bottom:1px solid var(--line)}
   h1{font-size:16px;margin:0 0 10px}
   .tabs{display:flex;gap:2px;overflow-x:auto}
-  .tab{flex:1;white-space:nowrap;padding:9px 8px;border:none;border-radius:10px 10px 0 0;
-    background:transparent;color:var(--hint);font-weight:600;font-size:13px;cursor:pointer}
+  .tab{flex:1;white-space:nowrap;padding:9px 8px;border:none;border-radius:10px 10px 0 0;background:transparent;color:var(--hint);font-weight:600;font-size:13px;cursor:pointer}
   .tab.active{color:var(--text);border-bottom:2px solid var(--btn)}
   main{padding:12px}
   .card{background:var(--sec);border-radius:14px;padding:12px 14px;margin-bottom:10px}
@@ -45,6 +42,7 @@
   button.act{border:none;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}
   .primary{background:var(--btn);color:var(--btn-text)}
   .ghost{background:transparent;color:var(--link);border:1px solid var(--line)}
+  .danger{background:transparent;color:var(--red);border:1px solid var(--line)}
   .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .switch{position:relative;width:44px;height:26px;flex:none}
   .switch input{opacity:0;width:0;height:0}
@@ -54,11 +52,9 @@
   .switch input:checked + .slider::before{transform:translateX(18px)}
   .pill{font-size:11px;padding:2px 7px;border-radius:20px;background:var(--bg);color:var(--hint);border:1px solid var(--line)}
   .empty{color:var(--hint);text-align:center;padding:30px 0}
-  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;
-    padding:10px 16px;border-radius:12px;font-size:13px;opacity:0;transition:.2s;z-index:20;max-width:90%;text-align:center}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;opacity:0;transition:.2s;z-index:20;max-width:90%;text-align:center}
   .toast.show{opacity:1}
-  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--btn);
-    border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--btn);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
   .stale{position:fixed;top:56px;right:12px;font-size:11px;color:var(--hint);opacity:0;transition:.2s}
   .stale.show{opacity:1}
@@ -67,24 +63,18 @@
   .sess .t{font-variant-numeric:tabular-nums;color:var(--link);font-weight:600;flex:none;width:96px}
   .modes{display:flex;gap:8px;margin-bottom:12px}
   .modes button{flex:1}
+  input,textarea{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:6px}
+  label.f{display:block;margin-bottom:10px;font-size:13px;color:var(--hint)}
+  .big{width:100%;padding:13px;border:none;border-radius:12px;background:var(--btn);color:var(--btn-text);font-weight:700;font-size:15px;cursor:pointer;margin-top:6px}
+  .center{max-width:420px;margin:24px auto;text-align:center}
 </style>
 </head>
 <body>
-<header>
+<header id="hdr" hidden>
   <h1>🎓 Narxoz — записи и расписание</h1>
-  <div class="tabs">
-    <button class="tab active" data-tab="subjects">Предметы</button>
-    <button class="tab" data-tab="my">Моё расписание</button>
-    <button class="tab" data-tab="plan">Планировщик</button>
-    <button class="tab" data-tab="targets">Цели</button>
-  </div>
+  <div class="tabs" id="tabs"></div>
 </header>
-<main>
-  <div id="view-subjects"></div>
-  <div id="view-my" hidden></div>
-  <div id="view-plan" hidden></div>
-  <div id="view-targets" hidden></div>
-</main>
+<main id="app"><div class="empty"><span class="spin"></span> Загрузка…</div></main>
 <div class="toast" id="toast"></div>
 <div class="stale" id="stale"><span class="spin"></span> обновляю…</div>
 
@@ -92,215 +82,235 @@
 const tg = window.Telegram?.WebApp;
 try{ tg?.ready(); tg?.expand(); }catch(e){}
 const INIT = tg?.initData || "";
-
 const DAYS=[['MONDAY','Пн'],['TUESDAY','Вт'],['WEDNESDAY','Ср'],['THURSDAY','Чт'],['FRIDAY','Пт'],['SATURDAY','Сб'],['SUNDAY','Вс']];
 const dayRu = c => (DAYS.find(d=>d[0]===(c||'').toUpperCase())||[,c])[1];
 
-function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg;
-  t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
-function stale(on){ document.getElementById('stale').classList.toggle('show',on); }
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600);}
+function stale(on){document.getElementById('stale').classList.toggle('show',on);}
+const esc=s=>(s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const errBox=e=>`<div class="empty">Ошибка: ${esc(e?.message||e)}</div>`;
 
-// ---------- cache (stale-while-revalidate) ----------
-const store={ _m:{},
-  get(k){ try{return localStorage.getItem(k)}catch(e){return this._m[k]??null} },
-  set(k,v){ try{localStorage.setItem(k,v)}catch(e){this._m[k]=v} },
-  clearApi(){ try{Object.keys(localStorage).filter(k=>k.startsWith('c:')).forEach(k=>localStorage.removeItem(k))}catch(e){this._m={}} },
-};
-async function api(path, opts={}){
-  const r = await fetch(path, {...opts, headers:{
-    'X-Init-Data': INIT, 'Content-Type':'application/json', ...(opts.headers||{})}});
-  const data = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(data.error || ('HTTP '+r.status));
+const store={_m:{},
+  get(k){try{return localStorage.getItem(k)}catch(e){return this._m[k]??null}},
+  set(k,v){try{localStorage.setItem(k,v)}catch(e){this._m[k]=v}},
+  clearApi(){try{Object.keys(localStorage).filter(k=>k.startsWith('c:')).forEach(k=>localStorage.removeItem(k))}catch(e){this._m={}}}};
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;}
   return data;
 }
-// показывает мгновенно из кэша, параллельно проверяет бэкенд, обновляет только если изменилось
-async function cachedGet(path, render){
-  const key='c:'+path, cached=store.get(key);
-  if(cached){ try{render(JSON.parse(cached),true)}catch(e){} }
+async function cachedGet(path,render){
+  const key='c:'+path,cached=store.get(key);
+  if(cached){try{render(JSON.parse(cached),true)}catch(e){}}
   stale(true);
-  try{
-    const data=await api(path); const s=JSON.stringify(data);
-    if(s!==cached){ store.set(key,s); render(data,false); }
-  }catch(e){ if(!cached) render(null, false, e); }
-  finally{ stale(false); }
+  try{const data=await api(path);const s=JSON.stringify(data);if(s!==cached){store.set(key,s);render(data,false);}}
+  catch(e){if(!cached)render(null,false,e);}
+  finally{stale(false);}
 }
-function confirmAsync(msg){ return new Promise(res=>{
-  if(tg?.showConfirm) tg.showConfirm(msg,res); else res(confirm(msg)); }); }
-const esc = s => (s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const errBox = e => `<div class="empty">Ошибка: ${esc(e?.message||e)}</div>`;
-const seatBadge = (s,c,f)=>{ if(!c) return '<span class="badge b-amber">не открыт</span>';
-  return `<span class="badge ${f>0?'b-green':'b-red'}">${s}/${c}${f>0?' · своб '+f:''}</span>`; };
+function confirmAsync(m){return new Promise(res=>{if(tg?.showConfirm)tg.showConfirm(m,res);else res(confirm(m));});}
+const seatBadge=(s,c,f)=>{if(!c)return '<span class="badge b-amber">не открыт</span>';return `<span class="badge ${f>0?'b-green':'b-red'}">${s}/${c}${f>0?' · своб '+f:''}</span>`;};
+
+// ================= GATE =================
+let ME={};
+async function gate(){
+  const appEl=document.getElementById('app');
+  if(!INIT){appEl.innerHTML='<div class="empty">Открой через кнопку в Telegram-боте (/app).</div>';return;}
+  try{ ME=await api('/api/me'); }
+  catch(e){ appEl.innerHTML=errBox(e); return; }
+  if(ME.status==='approved') return renderApp();
+  if(ME.status==='pending') return screenMsg('⏳','Заявка на рассмотрении','Как только владелец одобрит — придёт уведомление. Открой мини-апп заново.');
+  if(ME.status==='blocked') return screenMsg('⛔','Доступ заблокирован','Обратись к владельцу бота.');
+  return screenRequest();
+}
+function screenMsg(icon,title,text){
+  document.getElementById('hdr').hidden=true;
+  document.getElementById('app').innerHTML=`<div class="center"><div style="font-size:44px">${icon}</div>
+    <h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
+}
+function screenRequest(){
+  document.getElementById('hdr').hidden=true;
+  document.getElementById('app').innerHTML=`<div class="center" style="text-align:left">
+    <div style="text-align:center;font-size:40px">🔐</div>
+    <h2 style="text-align:center">Запрос доступа</h2>
+    <p class="muted" style="text-align:center">Введи свой логин и пароль Narxoz (du.narxoz.kz). Пароль хранится в зашифрованном виде. Доступ активирует владелец.</p>
+    <div class="card">
+      <label class="f">Имя (как показывать)<input id="rq-name" value="${esc(ME.name||'')}"></label>
+      <label class="f">Логин Narxoz<input id="rq-login" placeholder="ivan.petrov@narxoz.kz" autocapitalize="off"></label>
+      <label class="f">Пароль Narxoz<input id="rq-pass" type="password"></label>
+      <button class="big" id="rq-btn" onclick="submitRequest()">Отправить заявку</button>
+    </div></div>`;
+}
+async function submitRequest(){
+  const name=document.getElementById('rq-name').value.trim();
+  const login=document.getElementById('rq-login').value.trim();
+  const pass=document.getElementById('rq-pass').value;
+  if(!login||!pass) return toast('Заполни логин и пароль');
+  const btn=document.getElementById('rq-btn'); btn.disabled=true; btn.textContent='Проверяю…';
+  try{
+    const r=await api('/api/request-access',{method:'POST',body:JSON.stringify({name,narxoz_username:login,narxoz_password:pass})});
+    if(r.status==='approved'){ ME.status='approved'; renderApp(); }
+    else screenMsg('⏳','Заявка отправлена','Жди одобрения владельца — придёт уведомление.');
+  }catch(e){
+    btn.disabled=false; btn.textContent='Отправить заявку';
+    toast(e.data?.error==='bad_credentials'?'Неверный логин или пароль Narxoz':('Ошибка: '+e.message));
+  }
+}
+
+// ================= APP (approved) =================
+function renderApp(){
+  document.getElementById('hdr').hidden=false;
+  const tabs=[['subjects','Предметы'],['my','Моё расписание'],['plan','Планировщик'],['targets','Цели']];
+  if(ME.admin) tabs.push(['admin','Админ']);
+  const tb=document.getElementById('tabs');
+  tb.innerHTML=tabs.map((t,i)=>`<button class="tab${i===0?' active':''}" data-tab="${t[0]}">${t[1]}</button>`).join('');
+  document.getElementById('app').innerHTML=tabs.map((t,i)=>`<div id="view-${t[0]}"${i?' hidden':''}></div>`).join('');
+  tb.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+    tb.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));
+    tabs.forEach(t=>document.getElementById('view-'+t[0]).hidden=t[0]!==b.dataset.tab);
+    LOADERS[b.dataset.tab]();
+  });
+  loadSubjects();
+}
 
 // ---------- SUBJECTS ----------
 let SUBJECTS=[];
-function loadSubjects(){ cachedGet('/api/subjects',(data,fromCache,err)=>{
-  const box=document.getElementById('view-subjects');
-  if(err) return box.innerHTML=errBox(err);
+function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
+  const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
   SUBJECTS=data.subjects;
-  if(!SUBJECTS.length) return box.innerHTML='<div class="empty">Предметов нет.</div>';
-  box.innerHTML=SUBJECTS.map((s,i)=>`
-    <div class="card subj" data-i="${i}">
-      <div class="row" onclick="toggleSubj(${i})">
-        <div><div class="subj-name">${esc(s.name)}</div>
-          <div class="muted">Текущий поток: ${esc(s.current_stream_code||'—')}</div></div>
-        <div class="chev">▶</div>
-      </div>
-      <div class="streams" id="st-${i}" hidden></div>
-    </div>`).join('');
-}); }
+  if(!SUBJECTS.length)return box.innerHTML='<div class="empty">Предметов нет.</div>';
+  box.innerHTML=SUBJECTS.map((s,i)=>`<div class="card subj" data-i="${i}">
+    <div class="row" onclick="toggleSubj(${i})"><div><div class="subj-name">${esc(s.name)}</div>
+      <div class="muted">Текущий поток: ${esc(s.current_stream_code||'—')}</div></div><div class="chev">▶</div></div>
+    <div class="streams" id="st-${i}" hidden></div></div>`).join('');
+});}
 async function toggleSubj(i){
-  const card=document.querySelector(`.subj[data-i="${i}"]`), box=document.getElementById('st-'+i);
-  const opening=box.hidden; card.classList.toggle('open',opening); box.hidden=!opening;
-  if(!opening) return;
+  const card=document.querySelector(`.subj[data-i="${i}"]`),box=document.getElementById('st-'+i);
+  const opening=box.hidden;card.classList.toggle('open',opening);box.hidden=!opening;if(!opening)return;
   const s=SUBJECTS[i];
-  const qs=new URLSearchParams({curriculum_id:s.curriculum_id,subject_id:s.subject_id,
-    study_years_id:s.study_years_id,period:s.period});
-  if(!box.dataset.loaded) box.innerHTML='<div class="muted" style="padding:8px 0"><span class="spin"></span> Загружаю потоки…</div>';
+  const qs=new URLSearchParams({curriculum_id:s.curriculum_id,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period});
+  if(!box.dataset.loaded)box.innerHTML='<div class="muted" style="padding:8px 0"><span class="spin"></span> Загружаю потоки…</div>';
   cachedGet('/api/streams?'+qs,(data,fc,err)=>{
-    if(err) return box.innerHTML=`<div class="muted">Ошибка: ${esc(err.message)}</div>`;
-    box.dataset.loaded='1'; box._streams=data.streams;
-    if(!data.streams.length) return box.innerHTML='<div class="muted" style="padding:8px 0">Потоки ещё не открыты.</div>';
-    box.innerHTML=`<div class="scroll"><table>
-      <tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
-      ${data.streams.map((st,j)=>`
-        <tr><td><b>${esc(st.code)}</b></td><td>${esc(st.teacher||'—')}</td>
-          <td>${st.slots.map(x=>esc(x)).join('<br>')||'—'}</td>
-          <td>${seatBadge(st.students,st.capacity,st.free)}</td></tr>
+    if(err)return box.innerHTML=`<div class="muted">Ошибка: ${esc(err.message)}</div>`;
+    box.dataset.loaded='1';box._streams=data.streams;
+    if(!data.streams.length)return box.innerHTML='<div class="muted" style="padding:8px 0">Потоки ещё не открыты.</div>';
+    box.innerHTML=`<div class="scroll"><table><tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
+      ${data.streams.map((st,j)=>`<tr><td><b>${esc(st.code)}</b></td><td>${esc(st.teacher||'—')}</td>
+        <td>${st.slots.map(x=>esc(x)).join('<br>')||'—'}</td><td>${seatBadge(st.students,st.capacity,st.free)}</td></tr>
         <tr><td colspan="4"><div class="acts">
-          ${st.free>0 && st.id!==s.current_stream_id?`<button class="act primary" onclick='reg(${i},${j})'>Записаться сейчас</button>`:''}
+          ${st.free>0&&st.id!==s.current_stream_id?`<button class="act primary" onclick='reg(${i},${j})'>Записаться сейчас</button>`:''}
           <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
-          <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>
-        </div></td></tr>`).join('')}
+          <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button></div></td></tr>`).join('')}
     </table></div>`;
   });
 }
-const subjStream=(i,j)=>({s:SUBJECTS[i], st:document.getElementById('st-'+i)._streams[j]});
-async function reg(i,j){ const {s,st}=subjStream(i,j);
-  if(!(await confirmAsync(`Снять с текущего потока и записать на ${st.code}?`))) return;
+const subjStream=(i,j)=>({s:SUBJECTS[i],st:document.getElementById('st-'+i)._streams[j]});
+async function reg(i,j){const {s,st}=subjStream(i,j);
+  if(!(await confirmAsync(`Снять с текущего потока и записать на ${st.code}?`)))return;
   toast('Регистрирую…');
-  try{ const r=await api('/api/register',{method:'POST',body:JSON.stringify({
-    icsid:s.icsid,curriculum_id:s.curriculum_id,stream_id:st.id,old_stream_id:s.current_stream_id,label:st.code})});
+  try{const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:s.icsid,curriculum_id:s.curriculum_id,stream_id:st.id,old_stream_id:s.current_stream_id,label:st.code})});
     toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));
-    if(r.ok){ store.clearApi(); document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded); loadSubjects(); }
-  }catch(e){ toast('Ошибка: '+e.message); } }
-async function watch(i,j,auto){ const {s,st}=subjStream(i,j); toast('Добавляю цель…');
-  try{ await api('/api/targets',{method:'POST',body:JSON.stringify({
-    name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,
-    study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,
-    stream_id:st.id,stream_code:st.code,auto_register:auto})});
-    store.clearApi();
-    toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
-  }catch(e){ toast('Ошибка: '+e.message); } }
+    if(r.ok){store.clearApi();document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded);loadSubjects();}
+  }catch(e){toast('Ошибка: '+e.message);}}
+async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю цель…');
+  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
+    store.clearApi();toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
+  }catch(e){toast('Ошибка: '+e.message);}}
 
-// ---------- MY SCHEDULE ----------
-function loadMy(){ cachedGet('/api/my',(data,fc,err)=>{
-  const box=document.getElementById('view-my');
-  if(err) return box.innerHTML=errBox(err);
-  const items=data.items, reg=items.filter(x=>x.registered);
-  // сессии по дням
-  const byDay={}; reg.forEach(x=>x.slots.forEach(sl=>{
-    (byDay[(sl.day||'').toUpperCase()]=byDay[(sl.day||'').toUpperCase()]||[]).push({...sl,name:x.name,code:x.code}); }));
+// ---------- MY ----------
+function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
+  const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
+  const items=data.items,reg=items.filter(x=>x.registered);
+  const byDay={};reg.forEach(x=>x.slots.forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code});}));
   let grid='';
-  DAYS.forEach(([code,ru])=>{ const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
-    if(ss.length) grid+=`<div class="card"><div class="day-h">${ru}</div>${
-      ss.map(s=>`<div class="sess"><div class="t">${esc(s.time)}</div>
-        <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div>
-        <div class="muted">ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`; });
+  DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
+    if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.time)}</div>
+      <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div><div class="muted">ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
   const notReg=items.filter(x=>!x.registered);
-  box.innerHTML=`
-    <div class="card"><div class="subj-name">📋 Мои записи (${reg.length})</div>
-      <div class="scroll"><table><tr><th>Предмет</th><th>Поток</th><th>Преподаватель</th></tr>
-      ${reg.map(x=>`<tr><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')
-        || '<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
-      ${notReg.length?`<div class="muted" style="margin-top:8px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}
-    </div>
-    <div class="subj-name" style="margin:4px 2px 8px">🗓 Расписание по дням</div>
-    ${grid || '<div class="empty">Расписание пустое.</div>'}`;
-}); }
+  box.innerHTML=`<div class="card"><div class="subj-name">📋 Мои записи (${reg.length})</div>
+    <div class="scroll"><table><tr><th>Предмет</th><th>Поток</th><th>Преподаватель</th></tr>
+    ${reg.map(x=>`<tr><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
+    ${notReg.length?`<div class="muted" style="margin-top:8px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}</div>
+    <div class="subj-name" style="margin:4px 2px 8px">🗓 Расписание по дням</div>${grid||'<div class="empty">Расписание пустое.</div>'}`;
+});}
 
-// ---------- PLANNER ----------
+// ---------- PLAN ----------
 let PLAN_PROFILE='study';
-function planView(){
-  const box=document.getElementById('view-plan');
-  box.innerHTML=`
-    <div class="muted" style="margin-bottom:8px">Подбор расписания под цель. Это <b>подсказка</b> — регистрация остаётся ручной (во вкладке «Предметы»).</div>
-    <div class="modes">
-      <button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">📚 Для учёбы (плотно)</button>
-      <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">💼 Для работы (суббота)</button>
-    </div>
-    <div id="plan-out"></div>`;
-  loadPlan();
-}
-function setProfile(p){ PLAN_PROFILE=p; planView(); }
-function loadPlan(){
-  const out=document.getElementById('plan-out');
+function planView(){document.getElementById('view-plan').innerHTML=`
+  <div class="muted" style="margin-bottom:8px">Подбор расписания — <b>подсказка</b>, регистрация вручную во «Предметы».</div>
+  <div class="modes"><button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">📚 Для учёбы</button>
+  <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">💼 Для работы</button></div>
+  <div id="plan-out"></div>`;loadPlan();}
+function setProfile(p){PLAN_PROFILE=p;planView();}
+function loadPlan(){const out=document.getElementById('plan-out');
   cachedGet('/api/plan?profile='+PLAN_PROFILE,(data,fc,err)=>{
-    if(err) return out.innerHTML=errBox(err);
+    if(err)return out.innerHTML=errBox(err);
     const placed=data.assignment.filter(a=>!a.unplaced);
-    let html=`<div class="card"><div class="row"><div class="subj-name">
-      ${data.profile==='work'?'💼 Для работы':'📚 Для учёбы'}</div>
+    let html=`<div class="card"><div class="row"><div class="subj-name">${data.profile==='work'?'💼 Для работы':'📚 Для учёбы'}</div>
       <span class="pill">дней: ${data.days.map(dayRu).join(', ')||'—'}</span></div>
-      ${data.unplaced?`<div class="muted" style="margin-top:6px">Не удалось вписать без конфликта/мест: ${data.unplaced}</div>`:''}
-      ${data.capped?`<div class="muted">⚠️ перебор ограничен — показан лучший из найденных</div>`:''}
-    </div>`;
-    // сетка предложения по дням
-    const byDay={}; placed.forEach(a=>a.slots.forEach(sl=>{
-      const [d,t]=sl.split(' '); (byDay[d]=byDay[d]||[]).push({t,name:a.subject,code:a.code,cur:a.current}); }));
-    DAYS.forEach(([code,ru])=>{ const ss=(byDay[code]||[]).sort((a,b)=>a.t.localeCompare(b.t));
-      if(ss.length) html+=`<div class="card"><div class="day-h">${ru}</div>${
-        ss.map(s=>`<div class="sess"><div class="t">${esc(s.t)}</div>
-          <div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span>
-          ${s.cur?'<span class="pill">уже записан</span>':''}</div></div>`).join('')}</div>`; });
-    if(data.unplaced) html+=`<div class="card"><div class="muted">Без места в плане: ${
-      data.assignment.filter(a=>a.unplaced).length} предм. (нет свободных потоков или конфликт времени)</div></div>`;
+      ${data.unplaced?`<div class="muted" style="margin-top:6px">Не вписалось (нет мест/конфликт): ${data.unplaced}</div>`:''}
+      ${data.capped?'<div class="muted">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
+    const byDay={};placed.forEach(a=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,name:a.subject,code:a.code,cur:a.current});}));
+    DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.t.localeCompare(b.t));
+      if(ss.length)html+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.t)}</div>
+        <div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span>${s.cur?'<span class="pill">уже записан</span>':''}</div></div>`).join('')}</div>`;});
     out.innerHTML=html;
   });
 }
 
 // ---------- TARGETS ----------
-function loadTargets(){ cachedGet('/api/targets',(data,fc,err)=>{
-  const box=document.getElementById('view-targets');
-  if(err) return box.innerHTML=errBox(err);
-  const {targets,status}=data;
-  if(!targets.length) return box.innerHTML='<div class="empty">Целей нет.<br>Добавь на вкладке «Предметы».</div>';
-  box.innerHTML=targets.map(t=>`
-    <div class="card">
-      <div class="row">
-        <div><div class="subj-name">${esc(t.name||t.stream_code)}</div>
-          <div class="muted">Поток ${esc(t.stream_code||t.stream_id||'—')}
-            ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
-        <label class="switch"><input type="checkbox" ${t.enabled?'checked':''}
-          onchange='toggleTarget(${JSON.stringify(t.id)}, this.checked)'><span class="slider"></span></label>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <span class="muted">Статус: ${esc(status[t.id]||'—')}</span>
-        <div class="acts" style="margin:0">
-          <button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
-          <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>
-          ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}
-        </div>
-      </div>
-    </div>`).join('');
-}); }
-async function toggleTarget(id,on){ try{ await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});
-  store.clearApi(); toast(on?'Включено':'Выключено'); }catch(e){ toast('Ошибка: '+e.message); loadTargets(); } }
-async function setMode(id,auto){ try{ await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});
-  store.clearApi(); toast(auto?'Режим: авто-запись':'Режим: уведомление'); loadTargets(); }catch(e){ toast('Ошибка: '+e.message); } }
-async function delTarget(id){ if(!(await confirmAsync('Удалить цель?'))) return;
-  try{ await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})}); store.clearApi(); toast('Удалено'); loadTargets(); }
-  catch(e){ toast('Ошибка: '+e.message); } }
+function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
+  const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
+  const {targets,status,prefix}=data;
+  if(!targets.length)return box.innerHTML='<div class="empty">Целей нет.<br>Добавь на вкладке «Предметы».</div>';
+  box.innerHTML=targets.map(t=>`<div class="card">
+    <div class="row"><div><div class="subj-name">${esc(t.name||t.stream_code)}</div>
+      <div class="muted">Поток ${esc(t.stream_code||t.stream_id||'—')} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
+      <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
+    <div class="row" style="margin-top:10px"><span class="muted">Статус: ${esc(status[(prefix||'')+t.id]||'—')}</span>
+      <div class="acts" style="margin:0">
+        <button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
+        <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>
+        ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
+  </div>`).join('');
+});}
+async function toggleTarget(id,on){try{await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});store.clearApi();toast(on?'Включено':'Выключено');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
+async function setMode(id,auto){try{await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});store.clearApi();toast(auto?'Режим: авто':'Режим: уведомление');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
+async function delTarget(id){if(!(await confirmAsync('Удалить цель?')))return;try{await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})});store.clearApi();toast('Удалено');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
 
-// ---------- TABS ----------
-const LOADERS={subjects:loadSubjects, my:loadMy, plan:planView, targets:loadTargets};
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));
-  const t=b.dataset.tab;
-  ['subjects','my','plan','targets'].forEach(v=>document.getElementById('view-'+v).hidden=v!==t);
-  LOADERS[t]();
-});
+// ---------- ADMIN ----------
+function loadAdmin(){
+  const box=document.getElementById('view-admin');
+  box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка…</div>';
+  api('/api/admin/users').then(d=>{
+    const st={pending:'⏳ ожидает',approved:'✅ одобрен',blocked:'⛔ заблокирован'};
+    box.innerHTML=`
+    <div class="card"><div class="subj-name">⚙️ Настройки</div>
+      <label class="f">Лимит пользователей<input id="ad-max" type="number" value="${d.max_users}"></label>
+      <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
+      <div class="muted" style="margin-top:6px">Одобрено: ${d.approved} / ${d.max_users}</div></div>
+    <div class="card"><div class="subj-name">📢 Рассылка всем</div>
+      <textarea id="ad-bc" rows="3" placeholder="Текст обновления…"></textarea>
+      <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>
+    <div class="subj-name" style="margin:6px 2px 8px">👥 Пользователи (${d.users.length})</div>
+    ${d.users.map(u=>`<div class="card"><div class="row">
+      <div><div class="subj-name">${esc(u.name||u.username||u.tg_id)}</div>
+        <div class="muted">@${esc(u.username||'—')} · id ${u.tg_id} · ${st[u.status]||u.status}</div></div></div>
+      <div class="acts">
+        ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
+        ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
+        <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div></div>`).join('')||'<div class="empty">Пока никто не заходил.</div>'}`;
+  }).catch(e=>box.innerHTML=errBox(e));
+}
+async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
+async function sendBroadcast(){const t=document.getElementById('ad-bc').value.trim();if(!t)return toast('Введи текст');
+  if(!(await confirmAsync('Отправить сообщение всем пользователям?')))return;
+  try{const r=await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify({text:t})});toast('Отправлено: '+r.sent);document.getElementById('ad-bc').value='';}catch(e){toast('Ошибка: '+e.message);}}
+async function adm(action,tg_id){try{const r=await api('/api/admin/'+action,{method:'POST',body:JSON.stringify({tg_id})});toast(r.message||'ок');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function admDelete(tg_id){if(!(await confirmAsync('Удалить пользователя и его цели?')))return;try{await api('/api/admin/delete',{method:'POST',body:JSON.stringify({tg_id})});toast('Удалён');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
 
-if(!INIT){ document.querySelector('main').innerHTML='<div class="empty">Открой через кнопку в Telegram-боте (/app).</div>'; }
-else loadSubjects();
+const LOADERS={subjects:loadSubjects,my:loadMy,plan:planView,targets:loadTargets,admin:loadAdmin};
+gate();
 </script>
 </body>
 </html>
