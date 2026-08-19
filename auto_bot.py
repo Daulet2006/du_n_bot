@@ -90,6 +90,7 @@ SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
 USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между юзерами в цикле
+NEWSTREAM_SCAN = float(env("NEWSTREAM_SCAN", "180"))  # как часто сканить новые потоки, сек
 MAX_USERS_DEFAULT = env("MAX_USERS", "20")
 
 WEBAPP_URL = env("WEBAPP_URL")
@@ -559,6 +560,8 @@ STATE = {
 }
 NOTIFIED = set()           # "tg_id:target_id" — уже слали «есть место»
 NOTIFIED_CONF = set()      # "tg_id:target_id" — уже слали «место есть, но конфликт»
+STREAM_COUNTS = {}         # (tg_id, subject_id) -> число потоков (для детекта новых)
+NNS_LAST = {}              # tg_id -> ts последнего скана новых потоков
 
 
 def stkey(tg_id, tid):
@@ -1146,6 +1149,33 @@ def grab_stream(auth, icsid, curriculum_id, new_id, old_id, label):
 # MONITOR
 # ============================================================
 
+def nns_enabled(tg_id):
+    return setting_get(f"newstreams:{tg_id}", "1") != "0"
+
+
+def nns_set(tg_id, on):
+    setting_set(f"newstreams:{tg_id}", "1" if on else "0")
+
+
+def scan_new_streams(auth, tg_id):
+    """Раз в NEWSTREAM_SCAN сек: если по любому предмету стало больше потоков — уведомить.
+    Первый скан только запоминает базу (без спама)."""
+    if not nns_enabled(tg_id):
+        return
+    now = time.time()
+    if now - NNS_LAST.get(tg_id, 0) < NEWSTREAM_SCAN:
+        return
+    NNS_LAST[tg_id] = now
+    for s, streams in fetch_all_streams(auth, all_subjects(auth)):
+        key = (tg_id, s["subject_id"])
+        cnt = len(streams)
+        prev = STREAM_COUNTS.get(key)
+        STREAM_COUNTS[key] = cnt
+        if prev is not None and cnt > prev:
+            notify_user(tg_id, f"🆕 По предмету «{s['name']}» добавились потоки: "
+                               f"было {prev}, стало {cnt}. Открой /app, чтобы посмотреть.")
+
+
 def process_target(auth, tg_id, t):
     tid = t.get("id")
     k = stkey(tg_id, tid)
@@ -1504,7 +1534,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/me":
                 out = {"status": ctx["status"], "admin": ctx["admin"],
-                       "name": ctx["user"].get("first_name")}
+                       "name": ctx["user"].get("first_name"),
+                       "notify_new_streams": nns_enabled(ctx["tg_id"])}
                 if ctx["admin"]:
                     out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
                     out["approved"] = count_approved()
@@ -1664,6 +1695,10 @@ class Handler(BaseHTTPRequestHandler):
                 NOTIFIED_CONF.discard(stkey(tg_id, body["id"]))
                 STATE["target_status"].pop(stkey(tg_id, body["id"]), None)
                 return self._send(200, {"ok": True})
+            if u.path == "/api/settings":
+                if "notify_new_streams" in body:
+                    nns_set(tg_id, bool(body["notify_new_streams"]))
+                return self._send(200, {"ok": True})
         except Exception as e:
             log.warning("API POST %s: %s", u.path, e)
             return self._send(500, {"error": str(e)})
@@ -1770,6 +1805,7 @@ def main():
                     targets = [t for t in load_targets(uid) if t.get("enabled")]
                     for t in targets:
                         process_target(auth, uid, t)
+                    scan_new_streams(auth, uid)   # уведомления о новых потоках по всем предметам
                     active += len(targets)
                 except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
                     log.warning("[user %s] сеть/сервер: %s", uid, str(e)[:120])

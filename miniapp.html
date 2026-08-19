@@ -430,11 +430,16 @@ async function planWatch(idx,auto){const a=placedList()[idx];toast('Добавл
   }catch(e){toast('Ошибка: '+e.message);}}
 
 // ---------- TARGETS ----------
+function nnsCard(){return `<div class="card"><div class="row">
+  <div><div class="subj-name">🆕 Новые потоки</div>
+    <div class="muted">Уведомлять, когда по любому предмету добавят потоки</div></div>
+  <label class="switch"><input type="checkbox" ${ME.notify_new_streams!==false?'checked':''} onchange="setNewStreams(this.checked)"><span class="slider"></span></label></div></div>`;}
+async function setNewStreams(on){try{await api('/api/settings',{method:'POST',body:JSON.stringify({notify_new_streams:on})});ME.notify_new_streams=on;toast(on?'Уведомления о новых потоках включены':'Выключены');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
 function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
   const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
   const {targets,status,prefix}=data;
-  if(!targets.length)return box.innerHTML='<div class="empty">Целей нет.<br>Добавь на вкладке «Предметы».</div>';
-  box.innerHTML=targets.map(t=>{const isSubj=t.kind==='subject';return `<div class="card">
+  const list = targets.length ? targets.map(t=>{const isSubj=t.kind==='subject';return `<div class="card">
+
     <div class="row"><div><div class="subj-name">${esc(t.name||t.stream_code)}</div>
       <div class="muted">${isSubj?'🔔 любой поток предмета':('Поток '+esc(t.stream_code||t.stream_id||'—'))} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
       <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
@@ -443,7 +448,8 @@ function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
         ${isSubj?'':`<button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
         <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>`}
         ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
-  </div>`;}).join('');
+  </div>`;}).join('') : '<div class="empty">Слежек нет.<br>Добавь на вкладке «Предметы».</div>';
+  box.innerHTML = nnsCard() + list;
 });}
 async function toggleTarget(id,on){try{await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});store.clearApi();toast(on?'Включено':'Выключено');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
 async function setMode(id,auto){try{await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});store.clearApi();toast(auto?'Режим: авто':'Режим: уведомление');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
