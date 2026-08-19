@@ -1,29 +1,37 @@
 """
-NARXOZ AUTO STREAM BOT (browser-free)
+NARXOZ AUTO STREAM BOT (browser-free) + Telegram Mini App
 
-Полностью автоматический бот:
-  - логинится по логину/паролю через API (без браузера);
-  - сам обновляет токен при истечении срока / 401;
-  - находит нужный поток (код + препод + день + время + аудитория);
-  - как только появляется место -> снимается с текущего потока и
-    сразу регистрируется на целевой;
-  - при неудаче пытается вернуться в старый поток (чтобы не остаться без записи);
-  - шлёт уведомления в Telegram: когда нашёл цель и по итогу регистрации;
-  - подробное логирование в logs/auto_bot.log.
+Полностью автоматический бот без браузера:
+  - логин по логину/паролю через API, авто-обновление токена / relogin на 401;
+  - МУЛЬТИ-ЦЕЛИ: следит за произвольным списком «целей» (предмет+поток).
+    Каждая цель: авто-запись или только уведомление; вкл/выкл;
+  - если у цели появляется место (или поток вообще открывается) —
+    авто-регистрация (unselect текущего -> register нового, откат при неудаче)
+    либо пуш-уведомление;
+  - хардкодная дефолтная цель (env TARGET_*) заводится при первом старте,
+    её можно выключить/удалить или добавить любые другие через мини-апп;
+  - Telegram-команды /status /stats /app /targets /help;
+  - Telegram Mini App (таблицы предметов и потоков как на сайте) —
+    отдаётся встроенным HTTP-сервером, HTTPS терминирует Caddy.
 
-Конфиг берётся из переменных окружения (или из файла .env рядом со скриптом).
+Конфиг — из переменных окружения (или .env рядом со скриптом).
 """
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 # ============================================================
@@ -41,9 +49,7 @@ def load_dotenv(path: Path):
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        os.environ.setdefault(key, value)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
 load_dotenv(BASE_DIR / ".env")
@@ -62,23 +68,28 @@ PASSWORD = env("NARXOZ_PASSWORD")
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", "@dake_ku")
 
-# --- TARGET (что ищем) ---
+# --- Дефолтная (хардкодная) цель ---
 TARGET_SUBJECT = env("TARGET_SUBJECT", "Модели аутентификации и безопасности")
 TARGET_CODE = env("TARGET_CODE", "CYB4002-ENG-8")
 TARGET_TEACHER = env("TARGET_TEACHER", "Абдуллаев Алишер Анварулы")
-TARGET_DAY = env("TARGET_DAY", "SATURDAY")  # день недели цели (API: SATURDAY)
+TARGET_DAY = env("TARGET_DAY", "SATURDAY")
 TARGET_TIMES = env("TARGET_TIMES", "11:00-12:15,12:30-13:45")
 TARGET_ROOM = env("TARGET_ROOM", "503")
 TARGET_BUILDING = env("TARGET_BUILDING", "Главный учебный корпус")
 
-# systemCalendarEventType для register (тип занятия). Из перехвата — стабилен.
-# ponytail: константа (сработала в capture), env-override если поменяется.
 SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
     "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
 )
 
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "10"))
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
+
+# Mini App / HTTP server
+WEBAPP_URL = env("WEBAPP_URL")               # напр. https://tg-sabak.duckdns.org
+HTTP_PORT = int(env("HTTP_PORT", "8080"))
+
+DATA_DIR = Path(env("DATA_DIR", str(BASE_DIR / "data")))
+TARGETS_FILE = DATA_DIR / "targets.json"
 
 LOG_DIR = BASE_DIR / "logs"
 try:
@@ -92,7 +103,6 @@ except OSError:
 
 _handlers = [logging.StreamHandler(sys.stdout)]
 try:
-    # Файловый лог — best-effort: в distroless том может быть недоступен для записи.
     _handlers.append(logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"))
 except OSError:
     pass
@@ -137,11 +147,9 @@ def _request(method, url, token=None, json_body=None):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            body = resp.read().decode("utf-8", "replace")
-            return resp.status, body
+            return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")
-        return e.code, body
+        return e.code, e.read().decode("utf-8", "replace")
 
 
 def api_json(method, url, token=None, json_body=None):
@@ -157,7 +165,7 @@ def api_json(method, url, token=None, json_body=None):
 
 
 # ============================================================
-# AUTH (login + auto refresh)
+# AUTH (login + auto refresh, thread-safe)
 # ============================================================
 
 class Auth:
@@ -166,13 +174,13 @@ class Auth:
         self.password = password
         self.token = None
         self.exp = 0
+        self.lock = threading.Lock()
 
     def _decode_exp(self, token):
         try:
             payload = token.split(".")[1]
             payload += "=" * (-len(payload) % 4)
-            data = json.loads(base64.urlsafe_b64decode(payload))
-            return int(data.get("exp", 0))
+            return int(json.loads(base64.urlsafe_b64decode(payload)).get("exp", 0))
         except Exception:
             return 0
 
@@ -195,72 +203,29 @@ class Auth:
         return token
 
     def valid_token(self):
-        """Возвращает валидный токен, при необходимости перелогинивается."""
         if not self.token or (self.exp and time.time() > self.exp - 60):
             self.login()
         return self.token
 
     def call(self, method, url, json_body=None):
-        """API-вызов с авто-перелогином на истёкшем токене / 401."""
-        token = self.valid_token()
-        try:
-            return api_json(method, url, token, json_body)
-        except ApiError as e:
-            if e.status == 401:
-                log.warning("401 -> перелогин")
-                self.login()
-                return api_json(method, url, self.token, json_body)
-            raise
+        """API-вызов с авто-перелогином. Сериализован блокировкой (loop + сервер)."""
+        with self.lock:
+            token = self.valid_token()
+            try:
+                return api_json(method, url, token, json_body)
+            except ApiError as e:
+                if e.status == 401:
+                    log.warning("401 -> перелогин")
+                    self.login()
+                    return api_json(method, url, self.token, json_body)
+                raise
+
+
+AUTH = None  # заполняется в main()
 
 
 # ============================================================
-# TELEGRAM
-# ============================================================
-
-_tg_chat_id = TELEGRAM_CHAT_ID
-
-
-def _tg_resolve_chat_id():
-    """Если chat_id задан как @username — пытаемся найти числовой id через getUpdates."""
-    global _tg_chat_id
-    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id or not str(_tg_chat_id).startswith("@"):
-        return
-    want = str(_tg_chat_id).lstrip("@").lower()
-    try:
-        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
-        status, body = _request("GET", url)
-        data = json.loads(body)
-        for upd in reversed(data.get("result", [])):
-            chat = (upd.get("message") or upd.get("edited_message") or {}).get("chat", {})
-            if str(chat.get("username", "")).lower() == want:
-                _tg_chat_id = str(chat["id"])
-                log.info("Telegram chat_id для @%s -> %s", want, _tg_chat_id)
-                return
-        log.warning(
-            "Не нашёл числовой chat_id для %s. Пусть @%s напишет боту /start.",
-            TELEGRAM_CHAT_ID, want,
-        )
-    except Exception as e:
-        log.warning("getUpdates ошибка: %s", e)
-
-
-def notify(text):
-    log.info("TG: %s", text.replace("\n", " | "))
-    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id:
-        log.warning("Telegram не настроен (нет TOKEN/CHAT_ID) — пропускаю отправку.")
-        return
-    try:
-        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-        payload = {"chat_id": _tg_chat_id, "text": text, "disable_web_page_preview": True}
-        status, body = _request("POST", url, json_body=payload)
-        if not (200 <= status < 300):
-            log.warning("Telegram send HTTP %s: %s", status, body[:200])
-    except Exception as e:
-        log.warning("Telegram send ошибка: %s", e)
-
-
-# ============================================================
-# RUNTIME STATE + TELEGRAM CONTROL (/status /stats /help)
+# RUNTIME STATE
 # ============================================================
 
 STATE = {
@@ -268,13 +233,16 @@ STATE = {
     "checks": 0,
     "errors_total": 0,
     "consec_errors": 0,
-    "last_seats": (0, 0, 0),   # (students, capacity, free)
-    "best_free": 0,            # максимум свободных мест за сессию
     "last_check_time": 0,
     "last_error": "",
-    "current_stream_code": None,
-    "tg_offset": 0,            # для getUpdates
+    "tg_offset": 0,
+    "target_status": {},   # target_id -> строка статуса
 }
+NOTIFIED = set()           # target_id, по которым уже слали «есть место» (notify-режим)
+
+TARGETS_LOCK = threading.Lock()
+ACTION_LOCK = threading.Lock()   # вокруг unselect+register (не даём двум записям пересечься)
+OWNER_ID = None                  # числовой Telegram id владельца (для доступа к мини-аппу)
 
 
 def fmt_dur(sec):
@@ -287,38 +255,95 @@ def fmt_dur(sec):
     return f"{s}с"
 
 
-def status_text():
-    up = time.time() - STATE["start_time"]
-    st, cap, free = STATE["last_seats"]
-    lines = [
-        "📊 СТАТУС",
-        f"Цель: {TARGET_CODE} ({TARGET_TEACHER})",
-        f"{TARGET_DAY} {TARGET_TIMES}, ауд.{TARGET_ROOM}",
-        f"Текущий поток: {STATE.get('current_stream_code')}",
-        f"Места: {st}/{cap} (свободно {free})",
-        f"Проверок: {STATE['checks']} | интервал {CHECK_INTERVAL:g}с",
-        f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
-        f"Аптайм: {fmt_dur(up)}",
-    ]
-    if STATE["last_check_time"]:
-        ago = int(time.time() - STATE["last_check_time"])
-        lines.append(f"Посл. проверка: {ago}с назад")
-    if STATE["last_error"]:
-        lines.append(f"Посл. ошибка: {STATE['last_error']}")
-    return "\n".join(lines)
+# ============================================================
+# TARGETS store (JSON, персистентно)
+# ============================================================
+
+def load_targets():
+    try:
+        return json.loads(TARGETS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
 
 
-def stats_text():
-    up = time.time() - STATE["start_time"]
-    rate = STATE["checks"] / (up / 60) if up > 0 else 0
-    return "\n".join([
-        "📈 АНАЛИТИКА",
-        f"Всего проверок: {STATE['checks']}",
-        f"Темп: {rate:.1f}/мин",
-        f"Макс. свободно за сессию: {STATE['best_free']}",
-        f"Всего ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
-        f"Аптайм: {fmt_dur(up)}",
-    ])
+def save_targets(targets):
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        TARGETS_FILE.write_text(
+            json.dumps(targets, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except OSError as e:
+        log.warning("save_targets: %s", e)
+
+
+def upsert_target(target):
+    with TARGETS_LOCK:
+        targets = load_targets()
+        for i, t in enumerate(targets):
+            if t.get("id") == target.get("id"):
+                targets[i] = target
+                break
+        else:
+            targets.append(target)
+        save_targets(targets)
+
+
+def set_target_field(tid, **fields):
+    with TARGETS_LOCK:
+        targets = load_targets()
+        for t in targets:
+            if t.get("id") == tid:
+                t.update(fields)
+        save_targets(targets)
+
+
+def delete_target(tid):
+    with TARGETS_LOCK:
+        targets = [t for t in load_targets() if t.get("id") != tid]
+        save_targets(targets)
+
+
+# ============================================================
+# TELEGRAM
+# ============================================================
+
+_tg_chat_id = TELEGRAM_CHAT_ID
+
+
+def _tg_resolve_chat_id():
+    global _tg_chat_id
+    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id or not str(_tg_chat_id).startswith("@"):
+        return
+    want = str(_tg_chat_id).lstrip("@").lower()
+    try:
+        status, body = _request(
+            "GET", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
+        )
+        for upd in reversed(json.loads(body).get("result", [])):
+            chat = (upd.get("message") or upd.get("edited_message") or {}).get("chat", {})
+            if str(chat.get("username", "")).lower() == want:
+                _tg_chat_id = str(chat["id"])
+                log.info("Telegram chat_id для @%s -> %s", want, _tg_chat_id)
+                return
+        log.warning("Не нашёл chat_id для %s. Пусть @%s напишет боту /start.",
+                    TELEGRAM_CHAT_ID, want)
+    except Exception as e:
+        log.warning("getUpdates ошибка: %s", e)
+
+
+def notify(text):
+    log.info("TG: %s", text.replace("\n", " | "))
+    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id:
+        log.warning("Telegram не настроен — пропускаю отправку.")
+        return
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        payload = {"chat_id": _tg_chat_id, "text": text, "disable_web_page_preview": True}
+        status, body = _request("POST", url, json_body=payload)
+        if not (200 <= status < 300):
+            log.warning("Telegram send HTTP %s: %s", status, body[:200])
+    except Exception as e:
+        log.warning("Telegram send ошибка: %s", e)
 
 
 def tg_api(method, **params):
@@ -330,7 +355,6 @@ def tg_api(method, **params):
 
 
 def tg_drain():
-    """Пропускаем старые апдейты при старте, чтобы не отвечать на устаревшие команды."""
     if not TELEGRAM_BOT_TOKEN:
         return
     try:
@@ -341,8 +365,74 @@ def tg_drain():
         log.warning("tg_drain: %s", e)
 
 
+def send_app_button():
+    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id:
+        return
+    if not WEBAPP_URL:
+        notify("Мини-апп ещё не настроен (нет WEBAPP_URL). Пользуйся /targets /status.")
+        return
+    payload = {
+        "chat_id": _tg_chat_id,
+        "text": "🖥 Панель управления — предметы, потоки, цели:",
+        "reply_markup": {
+            "inline_keyboard": [[{"text": "Открыть мини-апп",
+                                  "web_app": {"url": WEBAPP_URL}}]]
+        },
+    }
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("send_app_button: %s", e)
+
+
+def status_text():
+    up = time.time() - STATE["start_time"]
+    lines = ["📊 СТАТУС", f"Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
+             f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})"]
+    if STATE["last_check_time"]:
+        lines.append(f"Посл. проверка: {int(time.time() - STATE['last_check_time'])}с назад")
+    lines.append("")
+    lines.append("🎯 ЦЕЛИ:")
+    for t in load_targets():
+        mark = "🟢" if t.get("enabled") else "⚪️"
+        mode = "авто" if t.get("auto_register") else "уведомл."
+        st = STATE["target_status"].get(t.get("id"), "—")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+    if STATE["last_error"]:
+        lines.append(f"\nПосл. ошибка: {STATE['last_error']}")
+    return "\n".join(lines)
+
+
+def stats_text():
+    up = time.time() - STATE["start_time"]
+    rate = STATE["checks"] / (up / 60) if up > 0 else 0
+    return "\n".join([
+        "📈 АНАЛИТИКА",
+        f"Всего проверок: {STATE['checks']}",
+        f"Темп: {rate:.1f}/мин",
+        f"Активных целей: {sum(1 for t in load_targets() if t.get('enabled'))}",
+        f"Всего целей: {len(load_targets())}",
+        f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
+        f"Аптайм: {fmt_dur(up)}",
+    ])
+
+
+def targets_text():
+    targets = load_targets()
+    if not targets:
+        return "Целей нет. Открой мини-апп (/app) и добавь."
+    lines = ["🎯 ЦЕЛИ:"]
+    for t in targets:
+        mark = "🟢вкл" if t.get("enabled") else "⚪️выкл"
+        mode = "авто-запись" if t.get("auto_register") else "уведомление"
+        st = STATE["target_status"].get(t.get("id"), "—")
+        lines.append(f"• {t.get('name')}")
+        lines.append(f"  поток {t.get('stream_code') or t.get('stream_id')} | {mark} | {mode} | {st}")
+    return "\n".join(lines)
+
+
 def poll_commands():
-    """Читает команды из Telegram и отвечает. Отвечает только владельцу chat_id."""
     if not TELEGRAM_BOT_TOKEN:
         return
     try:
@@ -365,14 +455,19 @@ def poll_commands():
             notify(status_text())
         elif cmd == "stats":
             notify(stats_text())
+        elif cmd == "targets":
+            notify(targets_text())
+        elif cmd == "app":
+            send_app_button()
         elif cmd == "help":
-            notify("Команды:\n/status — статус и места\n/stats — аналитика\n/help — помощь")
+            notify("Команды:\n/app — мини-апп (предметы, потоки, цели)\n"
+                   "/status — статус + цели\n/targets — список целей\n"
+                   "/stats — аналитика\n/help — помощь")
         else:
             notify(f"Неизвестная команда: /{cmd}\n/help — список")
 
 
 def wait(seconds):
-    """Ждём seconds, но во время ожидания опрашиваем команды Telegram (отклик ~2с)."""
     end = time.time() + seconds
     while True:
         poll_commands()
@@ -383,7 +478,7 @@ def wait(seconds):
 
 
 # ============================================================
-# DISCOVERY (curriculum + subject params)
+# NARXOZ API helpers
 # ============================================================
 
 def norm(s):
@@ -391,47 +486,6 @@ def norm(s):
         return ""
     return re.sub(r"\s+", " ", str(s).replace(" ", " ")).strip().lower()
 
-
-def discover(auth):
-    """Находит целевой предмет и возвращает параметры для мониторинга."""
-    curriculums = auth.call("GET", f"{BASE_URL}/api/individual-curriculums")
-    want_subj = norm(TARGET_SUBJECT)
-
-    for cur in curriculums:
-        cid = cur["id"]
-        subjects = auth.call(
-            "GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects"
-        )
-        for row in subjects:
-            subj = row.get("subject") or {}
-            name = subj.get("nameRu") or subj.get("nameEn") or subj.get("nameKz") or ""
-            if want_subj and want_subj not in norm(name):
-                continue
-            params = {
-                "curriculum_id": cid,
-                "individual_curriculum_subject_id": row["id"],
-                "subject_id": row["subjectId"],
-                "study_years_id": row["studyYearsId"],
-                "period": row.get("studyPeriod") or 1,
-                "current_stream_id": row.get("academicStreamId"),
-                "current_stream_code": (row.get("academicStream") or {}).get("code"),
-                "subject_name": name,
-            }
-            log.info("Найден предмет: %s", name)
-            log.info("  curriculumId=%s", params["curriculum_id"])
-            log.info("  subjectId=%s period=%s", params["subject_id"], params["period"])
-            log.info(
-                "  текущий поток: %s (%s)",
-                params["current_stream_code"], params["current_stream_id"],
-            )
-            return params
-
-    raise RuntimeError(f"Предмет '{TARGET_SUBJECT}' не найден в учебных планах.")
-
-
-# ============================================================
-# STREAM MATCHING
-# ============================================================
 
 def teacher_name(stream):
     for staff in stream.get("academicStreamStaffs") or []:
@@ -444,7 +498,6 @@ def teacher_name(stream):
 
 
 def schedule_slots(stream):
-    """[(DAY, 'HH:MM-HH:MM', room, building), ...]"""
     slots = []
     for sc in stream.get("schedules") or []:
         cfg = sc.get("config") or {}
@@ -464,112 +517,349 @@ def stream_seats(stream):
     return students, capacity, max(capacity - students, 0)
 
 
-def matches_target(stream):
-    if norm(stream.get("code")) != norm(TARGET_CODE):
+def streams_url(t):
+    return (
+        f"{BASE_URL}/api/individual-curriculums/{t['curriculum_id']}"
+        f"/curriculum/academic-streams?"
+        + urllib.parse.urlencode({
+            "subjectId": t["subject_id"],
+            "studyYearsId": t["study_years_id"],
+            "period": t.get("period") or 1,
+        })
+    )
+
+
+def fetch_streams(t):
+    data = AUTH.call("GET", streams_url(t))
+    return data if isinstance(data, list) else (data.get("content") or [])
+
+
+def matches_fuzzy(stream, t):
+    """Матч по код+препод+расписание (для дефолтной цели: код не уникален)."""
+    if norm(stream.get("code")) != norm(t.get("stream_code")):
         return False
-    # препод: все токены цели должны встретиться в имени препода потока
     tname = norm(teacher_name(stream))
-    if not all(tok in tname for tok in norm(TARGET_TEACHER).split()):
+    if not all(tok in tname for tok in norm(t.get("teacher", "")).split()):
         return False
-    # расписание: все целевые слоты (день+время+ауд) должны присутствовать
     slots = schedule_slots(stream)
-    want_times = [t.strip() for t in TARGET_TIMES.split(",") if t.strip()]
-    want_day = norm(TARGET_DAY)
-    want_room = norm(TARGET_ROOM)
-    want_bld = norm(TARGET_BUILDING)
+    want_times = [x.strip() for x in (t.get("times") or "").split(",") if x.strip()]
+    want_day, want_room = norm(t.get("day")), norm(t.get("room"))
+    want_bld = norm(t.get("building"))
     for wt in want_times:
         ok = any(
-            norm(day) == want_day
-            and t == wt
-            and norm(room) == want_room
+            norm(day) == want_day and tt == wt and norm(room) == want_room
             and (not want_bld or want_bld in norm(bld))
-            for (day, t, room, bld) in slots
+            for (day, tt, room, bld) in slots
         )
         if not ok:
             return False
     return True
 
 
-def find_target(auth, params):
-    url = (
-        f"{BASE_URL}/api/individual-curriculums/{params['curriculum_id']}"
-        f"/curriculum/academic-streams?"
-        + urllib.parse.urlencode({
-            "subjectId": params["subject_id"],
-            "studyYearsId": params["study_years_id"],
-            "period": params["period"],
-        })
-    )
-    data = auth.call("GET", url)
-    streams = data if isinstance(data, list) else (data.get("content") or [])
-    matches = [s for s in streams if matches_target(s)]
-    if len(matches) == 1:
-        return matches[0], streams
-    if len(matches) > 1:
-        log.error("Найдено %d потоков под фильтр — уточни TARGET_*!", len(matches))
-        for m in matches:
-            log.error("  id=%s teacher=%s", m.get("id"), teacher_name(m))
+def pick_stream(streams, t):
+    """Возвращает нужный поток или None (ещё не открыт / не найден)."""
+    if t.get("stream_id"):
+        for s in streams:
+            if s.get("id") == t["stream_id"]:
+                return s
+        return None
+    if t.get("match") == "fuzzy":
+        ms = [s for s in streams if matches_fuzzy(s, t)]
+        if len(ms) > 1:
+            log.error("Цель '%s': под fuzzy подходит %d потоков — уточни.", t.get("name"), len(ms))
+            return None
+        return ms[0] if ms else None
+    code = norm(t.get("stream_code"))
+    ms = [s for s in streams if norm(s.get("code")) == code]
+    if len(ms) > 1:
+        log.warning("Цель '%s': код %s не уникален (%d) — беру первый.",
+                    t.get("name"), t.get("stream_code"), len(ms))
+    return ms[0] if ms else None
+
+
+def unselect(icsid):
+    AUTH.call("PUT", f"{BASE_URL}/api/individual-curriculums/unselect-stream?"
+              + urllib.parse.urlencode({"individualCurriculumSubjectId": icsid}))
+
+
+def register(curriculum_id, academic_stream_id):
+    AUTH.call("PUT", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/register?"
+              + urllib.parse.urlencode({
+                  "academicStreamId": academic_stream_id,
+                  "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID,
+              }))
+
+
+def grab_stream(icsid, curriculum_id, new_id, old_id, label):
+    """unselect текущего -> register нового; при неудаче откат в старый.
+    Возвращает (ok, message)."""
+    with ACTION_LOCK:
+        log.warning("СНИМАЮСЬ (icsid=%s) -> РЕГИСТРИРУЮ %s (%s)", icsid, label, new_id)
+        unselect(icsid)
+        try:
+            register(curriculum_id, new_id)
+            return True, f"Зарегистрирован на {label}."
+        except ApiError as e:
+            log.error("Register не удался: %s", e)
+            if old_id:
+                try:
+                    register(curriculum_id, old_id)
+                    return False, (f"Место было, но регистрация на {label} не прошла "
+                                   f"({e.status}). Вернулся в старый поток.")
+                except ApiError as e2:
+                    return False, (f"❗️СРОЧНО: не записался на {label} И не вернулся в "
+                                   f"старый поток ({e2.status}). Проверь вручную!")
+            return False, f"Регистрация на {label} не прошла ({e.status})."
+
+
+# ============================================================
+# DISCOVERY (для сидирования дефолтной цели)
+# ============================================================
+
+def all_subjects():
+    """Плоский список всех предметов по всем учебным планам."""
+    out = []
+    for cur in AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums"):
+        cid = cur["id"]
+        for row in AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects"):
+            subj = row.get("subject") or {}
+            name = subj.get("nameRu") or subj.get("nameEn") or subj.get("nameKz") or ""
+            out.append({
+                "curriculum_id": cid,
+                "icsid": row["id"],
+                "subject_id": row["subjectId"],
+                "study_years_id": row["studyYearsId"],
+                "period": row.get("studyPeriod") or 1,
+                "name": name,
+                "current_stream_id": row.get("academicStreamId"),
+                "current_stream_code": (row.get("academicStream") or {}).get("code"),
+            })
+    return out
+
+
+def seed_default_target():
+    """Заводит хардкодную цель при первом старте (если её ещё нет)."""
+    if any(t.get("id") == "default" for t in load_targets()):
+        return
+    want = norm(TARGET_SUBJECT)
+    subj = next((s for s in all_subjects() if want and want in norm(s["name"])), None)
+    if not subj:
+        log.warning("Дефолтная цель: предмет '%s' не найден — пропускаю сид.", TARGET_SUBJECT)
+        return
+    target = {
+        "id": "default",
+        "name": subj["name"],
+        "curriculum_id": subj["curriculum_id"],
+        "icsid": subj["icsid"],
+        "subject_id": subj["subject_id"],
+        "study_years_id": subj["study_years_id"],
+        "period": subj["period"],
+        "current_stream_id": subj["current_stream_id"],
+        "stream_id": None,           # определим при первом матче (код не уникален)
+        "stream_code": TARGET_CODE,
+        "teacher": TARGET_TEACHER,
+        "day": TARGET_DAY,
+        "times": TARGET_TIMES,
+        "room": TARGET_ROOM,
+        "building": TARGET_BUILDING,
+        "match": "fuzzy",
+        "auto_register": True,
+        "enabled": True,
+    }
+    upsert_target(target)
+    log.info("Дефолтная цель заведена: %s (%s)", subj["name"], TARGET_CODE)
+
+
+# ============================================================
+# MONITOR: обработка одной цели
+# ============================================================
+
+def process_target(t):
+    tid = t.get("id")
+    streams = fetch_streams(t)
+    s = pick_stream(streams, t)
+    if s is None:
+        STATE["target_status"][tid] = "поток не открыт"
+        NOTIFIED.discard(tid)
+        return
+    students, capacity, free = stream_seats(s)
+    STATE["target_status"][tid] = f"{students}/{capacity} своб.{free}"
+
+    if s["id"] == t.get("current_stream_id"):
+        STATE["target_status"][tid] = f"записан ✓ ({students}/{capacity})"
+        if t.get("enabled"):
+            set_target_field(tid, enabled=False)
+            notify(f"✅ Уже записан на {t.get('stream_code') or t.get('name')} — цель выключена.")
+        return
+
+    if free <= 0:
+        NOTIFIED.discard(tid)
+        return
+
+    label = t.get("stream_code") or s.get("code") or t.get("name")
+    if t.get("auto_register"):
+        notify(f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
+        ok, message = grab_stream(t["icsid"], t["curriculum_id"], s["id"],
+                                  t.get("current_stream_id"), label)
+        notify(("✅ " if ok else "⚠️ ") + message)
+        if ok:
+            set_target_field(tid, enabled=False, current_stream_id=s["id"])
+            STATE["target_status"][tid] = "записан ✓"
     else:
-        log.warning("Целевой поток по фильтру не найден среди %d.", len(streams))
-    return None, streams
+        if tid not in NOTIFIED:
+            NOTIFIED.add(tid)
+            notify(f"🔔 Появилось место: {label} ({students}/{capacity}, своб.{free}).\n"
+                   f"Открой мини-апп чтобы записаться: /app")
 
 
 # ============================================================
-# ACTIONS (unselect / register)
+# HTTP SERVER + MINI APP API
 # ============================================================
 
-def unselect(auth, individual_curriculum_subject_id):
-    url = f"{BASE_URL}/api/individual-curriculums/unselect-stream?" + urllib.parse.urlencode(
-        {"individualCurriculumSubjectId": individual_curriculum_subject_id}
-    )
-    auth.call("PUT", url)
-
-
-def register(auth, curriculum_id, academic_stream_id):
-    url = (
-        f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/register?"
-        + urllib.parse.urlencode({
-            "academicStreamId": academic_stream_id,
-            "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID,
-        })
-    )
-    auth.call("PUT", url)
-
-
-def grab(auth, params, target):
-    """Снимаемся с текущего потока и регистрируемся на целевой."""
-    icsid = params["individual_curriculum_subject_id"]
-    old_stream = params.get("current_stream_id")
-    target_id = target["id"]
-
-    log.warning("СНИМАЮСЬ с текущего потока (%s)", params.get("current_stream_code"))
-    unselect(auth, icsid)
-
-    log.warning("РЕГИСТРИРУЮСЬ на %s (%s)", TARGET_CODE, target_id)
+def verify_init_data(init_data):
+    """Проверяет подпись Telegram WebApp initData. Возвращает user dict или None."""
+    if not init_data or not TELEGRAM_BOT_TOKEN:
+        return None
     try:
-        register(auth, params["curriculum_id"], target_id)
-    except ApiError as e:
-        log.error("Register не удался: %s", e)
-        # Safety: пробуем вернуться в старый поток, чтобы не остаться без записи
-        if old_stream:
-            log.warning("Пробую вернуться в старый поток %s", old_stream)
+        pairs = {k: v[0] for k, v in
+                 urllib.parse.parse_qs(init_data, keep_blank_values=True).items()}
+        their_hash = pairs.pop("hash", None)
+        if not their_hash:
+            return None
+        dcs = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+        secret = hmac.new(b"WebAppData", TELEGRAM_BOT_TOKEN.encode(), hashlib.sha256).digest()
+        calc = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calc, their_hash):
+            return None
+        if time.time() - int(pairs.get("auth_date", "0")) > 86400:
+            return None
+        return json.loads(pairs.get("user", "{}"))
+    except Exception:
+        return None
+
+
+def api_streams(q):
+    t = {
+        "curriculum_id": q["curriculum_id"][0],
+        "subject_id": q["subject_id"][0],
+        "study_years_id": q["study_years_id"][0],
+        "period": q.get("period", ["1"])[0],
+    }
+    out = []
+    for s in fetch_streams(t):
+        students, capacity, free = stream_seats(s)
+        out.append({
+            "id": s.get("id"),
+            "code": s.get("code"),
+            "teacher": teacher_name(s),
+            "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
+            "students": students,
+            "capacity": capacity,
+            "free": free,
+        })
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, obj=None, raw=None, ctype="application/json; charset=utf-8"):
+        body = raw if raw is not None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def _auth(self):
+        user = verify_init_data(self.headers.get("X-Init-Data", ""))
+        if not user:
+            return None
+        if OWNER_ID and str(user.get("id")) != str(OWNER_ID):
+            return None
+        return user
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(length) or b"{}") if length else {}
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path in ("/", "/index.html"):
             try:
-                register(auth, params["curriculum_id"], old_stream)
-                notify(
-                    f"⚠️ Место было, но регистрация на {TARGET_CODE} не прошла "
-                    f"({e.status}). Вернулся в старый поток "
-                    f"{params.get('current_stream_code')}."
+                html = (BASE_DIR / "miniapp.html").read_bytes()
+            except OSError:
+                html = b"<h1>miniapp.html not found</h1>"
+            return self._send(200, raw=html, ctype="text/html; charset=utf-8")
+        if u.path == "/health":
+            return self._send(200, {"ok": True})
+        if u.path.startswith("/api/"):
+            if not self._auth():
+                return self._send(401, {"error": "unauthorized"})
+            q = urllib.parse.parse_qs(u.query)
+            try:
+                if u.path == "/api/subjects":
+                    return self._send(200, {"subjects": all_subjects()})
+                if u.path == "/api/streams":
+                    return self._send(200, {"streams": api_streams(q)})
+                if u.path == "/api/targets":
+                    return self._send(200, {"targets": load_targets(),
+                                            "status": STATE["target_status"]})
+            except Exception as e:
+                log.warning("API GET %s: %s", u.path, e)
+                return self._send(500, {"error": str(e)})
+        return self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if not self._auth():
+            return self._send(401, {"error": "unauthorized"})
+        try:
+            body = self._body()
+            if u.path == "/api/register":
+                ok, message = grab_stream(
+                    body["icsid"], body["curriculum_id"], body["stream_id"],
+                    body.get("old_stream_id"), body.get("label") or body["stream_id"],
                 )
-            except ApiError as e2:
-                log.error("Возврат тоже не удался: %s", e2)
-                notify(
-                    f"❗️СРОЧНО: не смог зарегистрироваться на {TARGET_CODE} "
-                    f"И не смог вернуться в старый поток. Проверь вручную! ({e2.status})"
-                )
-        else:
-            notify(f"⚠️ Регистрация на {TARGET_CODE} не прошла ({e.status}).")
-        return False
-    return True
+                notify(("✅ " if ok else "⚠️ ") + message)
+                return self._send(200, {"ok": ok, "message": message})
+            if u.path == "/api/targets":
+                tid = uuid.uuid4().hex[:8]
+                target = {
+                    "id": tid, "match": "id", "enabled": True,
+                    "auto_register": bool(body.get("auto_register", True)),
+                }
+                for k in ("name", "curriculum_id", "icsid", "subject_id",
+                          "study_years_id", "period", "current_stream_id",
+                          "stream_id", "stream_code"):
+                    target[k] = body.get(k)
+                upsert_target(target)
+                return self._send(200, {"ok": True, "id": tid})
+            if u.path == "/api/targets/toggle":
+                set_target_field(body["id"], enabled=bool(body.get("enabled")))
+                return self._send(200, {"ok": True})
+            if u.path == "/api/targets/mode":
+                set_target_field(body["id"], auto_register=bool(body.get("auto_register")))
+                return self._send(200, {"ok": True})
+            if u.path == "/api/targets/delete":
+                delete_target(body["id"])
+                NOTIFIED.discard(body["id"])
+                STATE["target_status"].pop(body["id"], None)
+                return self._send(200, {"ok": True})
+        except Exception as e:
+            log.warning("API POST %s: %s", u.path, e)
+            return self._send(500, {"error": str(e)})
+        return self._send(404, {"error": "not found"})
+
+
+def start_http_server():
+    srv = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log.info("HTTP-сервер мини-аппа слушает :%d", HTTP_PORT)
 
 
 # ============================================================
@@ -577,95 +867,48 @@ def grab(auth, params, target):
 # ============================================================
 
 def main():
+    global AUTH, OWNER_ID
     if not USERNAME or not PASSWORD:
-        raise SystemExit("Заполни NARXOZ_USERNAME и NARXOZ_PASSWORD (в .env или окружении).")
-
-    log.info("=" * 70)
-    log.info("NARXOZ AUTO STREAM BOT (browser-free)")
-    log.info("ЦЕЛЬ: %s | %s | %s | %s %s ауд.%s",
-             TARGET_SUBJECT, TARGET_CODE, TARGET_TEACHER,
-             TARGET_DAY, TARGET_TIMES, TARGET_ROOM)
-    log.info("Интервал проверки: %ss", CHECK_INTERVAL)
-    log.info("=" * 70)
+        raise SystemExit("Заполни NARXOZ_USERNAME и NARXOZ_PASSWORD (в .env).")
 
     STATE["start_time"] = time.time()
+    log.info("=" * 70)
+    log.info("NARXOZ AUTO STREAM BOT + Mini App")
+    log.info("WEBAPP_URL=%s | HTTP_PORT=%d | интервал=%ss",
+             WEBAPP_URL or "(не задан)", HTTP_PORT, CHECK_INTERVAL)
+    log.info("=" * 70)
+
     _tg_resolve_chat_id()
     tg_drain()
+    if _tg_chat_id and str(_tg_chat_id).lstrip("-").isdigit():
+        OWNER_ID = str(_tg_chat_id)
 
-    auth = Auth(USERNAME, PASSWORD)
-    auth.login()
-    params = discover(auth)
-    STATE["current_stream_code"] = params.get("current_stream_code")
+    AUTH = Auth(USERNAME, PASSWORD)
+    AUTH.login()
+    seed_default_target()
+    start_http_server()
 
-    notify(
-        f"🤖 Бот запущен.\nЦель: {TARGET_CODE} ({TARGET_TEACHER})\n"
-        f"{TARGET_DAY} {TARGET_TIMES}, ауд.{TARGET_ROOM}\n"
-        f"Текущий поток: {params.get('current_stream_code')}\n"
-        f"Команды: /status /stats /help"
-    )
+    notify("🤖 Бот запущен.\nКоманды: /app /status /targets /stats /help"
+           + ("" if WEBAPP_URL else "\n(мини-апп без WEBAPP_URL недоступен)"))
 
     while True:
         STATE["checks"] += 1
         check = STATE["checks"]
         try:
-            target, _ = find_target(auth, params)
-            STATE["consec_errors"] = 0  # успешный запрос
-            if target is None:
-                wait(CHECK_INTERVAL)
-                continue
-
-            students, capacity, free = stream_seats(target)
-            STATE["last_seats"] = (students, capacity, free)
-            STATE["best_free"] = max(STATE["best_free"], free)
+            targets = [t for t in load_targets() if t.get("enabled")]
+            for t in targets:
+                process_target(t)
+            STATE["consec_errors"] = 0
             STATE["last_check_time"] = time.time()
-
-            # уже записаны в целевой?
-            if target["id"] == params.get("current_stream_id"):
-                log.info("Уже записан в целевой поток. Готово.")
-                notify(f"✅ Уже записан в целевой поток {TARGET_CODE}.")
-                return
-
-            log.info("CHECK #%d | %s | %d/%d | FREE=%d",
-                     check, TARGET_CODE, students, capacity, free)
-
-            if free <= 0:
-                wait(CHECK_INTERVAL)
-                continue
-
-            # МЕСТО ЕСТЬ
-            log.warning("!!! ЕСТЬ МЕСТО: %s FREE=%d (%d/%d) !!!",
-                        TARGET_CODE, free, students, capacity)
-            notify(
-                f"🎯 НАШЁЛ МЕСТО!\n{TARGET_CODE} ({TARGET_TEACHER})\n"
-                f"Свободно: {free} ({students}/{capacity})\nРегистрирую..."
-            )
-
-            ok = grab(auth, params, target)
-            if ok:
-                # verify
-                vt, _ = find_target(auth, params)
-                verified = vt is not None and vt["id"] == target["id"] and any(
-                    (st.get("username") or "").split("@")[0].lower()
-                    == norm(USERNAME).split("@")[0]
-                    for st in (vt.get("students") or [])
-                )
-                s2, c2, _ = stream_seats(vt) if vt else (0, 0, 0)
-                notify(
-                    f"✅ ГОТОВО! Зарегистрирован на {TARGET_CODE} "
-                    f"({TARGET_TEACHER}).\n{TARGET_DAY} {TARGET_TIMES}, ауд.{TARGET_ROOM}\n"
-                    f"Мест: {s2}/{c2}"
-                    + ("" if verified else "\n(проверка списка не подтвердила — глянь вручную)")
-                )
-                log.info("SUCCESS. Регистрация завершена.")
-                return
-
-            # grab не удался — продолжаем ждать
+            if targets:
+                log.info("CHECK #%d | целей: %d | %s", check, len(targets),
+                         " ; ".join(f"{t.get('stream_code') or t.get('name')}="
+                                    f"{STATE['target_status'].get(t.get('id'), '?')}"
+                                    for t in targets))
             wait(CHECK_INTERVAL)
-
         except KeyboardInterrupt:
             raise
         except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
-            # Ожидаемые временные сбои (таймаут/сеть/5xx) — без трейсбека, с бэкоффом.
             STATE["errors_total"] += 1
             STATE["consec_errors"] += 1
             STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"
@@ -673,11 +916,9 @@ def main():
             log.warning("CHECK #%d сеть/сервер недоступен (%d подряд): %s — повтор через %ds",
                         check, STATE["consec_errors"], STATE["last_error"], int(backoff))
             if STATE["consec_errors"] == 5:
-                notify(f"⚠️ 5 ошибок подряд (сеть/сервер), продолжаю попытки.\n"
-                       f"Посл.: {STATE['last_error']}")
+                notify(f"⚠️ 5 ошибок подряд (сеть/сервер), продолжаю.\nПосл.: {STATE['last_error']}")
             wait(backoff)
         except Exception as e:
-            # Непредвиденное — полный трейсбек.
             STATE["errors_total"] += 1
             STATE["consec_errors"] += 1
             STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"

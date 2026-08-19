@@ -4,5 +4,27 @@ services:
     container_name: narxoz-bot
     env_file: .env
     restart: unless-stopped
+    expose:
+      - "8080"            # только внутри compose-сети, наружу отдаёт Caddy
     volumes:
+      - bot-data:/app/data   # targets.json (named volume — доступен nonroot-пользователю)
       - ./logs:/app/logs
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    depends_on:
+      - narxoz-bot
+    ports:
+      - "80:80"           # нужен для выдачи/продления сертификата Let's Encrypt
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  bot-data:
+  caddy-data:
+  caddy-config:

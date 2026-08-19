@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Narxoz — потоки</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{
+    --bg: var(--tg-theme-bg-color, #fff);
+    --sec: var(--tg-theme-secondary-bg-color, #f2f2f7);
+    --text: var(--tg-theme-text-color, #111);
+    --hint: var(--tg-theme-hint-color, #8a8a8e);
+    --link: var(--tg-theme-link-color, #2481cc);
+    --btn: var(--tg-theme-button-color, #2481cc);
+    --btn-text: var(--tg-theme-button-text-color, #fff);
+    --line: color-mix(in srgb, var(--hint) 25%, transparent);
+    --green:#1db954; --red:#e5484d; --amber:#e0a100;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;
+    background:var(--bg);color:var(--text);padding-bottom:40px}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);
+    padding:12px 14px 0;border-bottom:1px solid var(--line)}
+  h1{font-size:17px;margin:0 0 10px}
+  .tabs{display:flex;gap:6px}
+  .tab{flex:1;padding:9px;border:none;border-radius:10px 10px 0 0;background:transparent;
+    color:var(--hint);font-weight:600;font-size:14px;cursor:pointer}
+  .tab.active{color:var(--text);border-bottom:2px solid var(--btn)}
+  main{padding:12px 14px}
+  .card{background:var(--sec);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .subj-name{font-weight:600}
+  .muted{color:var(--hint);font-size:13px}
+  .chev{color:var(--hint);transition:transform .15s}
+  .open .chev{transform:rotate(90deg)}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--hint);font-weight:600}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-weight:700;font-size:12px;white-space:nowrap}
+  .b-green{background:color-mix(in srgb,var(--green) 20%,transparent);color:var(--green)}
+  .b-red{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+  .b-amber{background:color-mix(in srgb,var(--amber) 20%,transparent);color:var(--amber)}
+  .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  button.act{border:none;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}
+  .primary{background:var(--btn);color:var(--btn-text)}
+  .ghost{background:transparent;color:var(--link);border:1px solid var(--line)}
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .switch{position:relative;width:44px;height:26px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:var(--hint);border-radius:26px;transition:.2s;cursor:pointer}
+  .slider::before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;
+    background:#fff;border-radius:50%;transition:.2s}
+  .switch input:checked + .slider{background:var(--green)}
+  .switch input:checked + .slider::before{transform:translateX(18px)}
+  .pill{font-size:11px;padding:2px 7px;border-radius:20px;background:var(--bg);color:var(--hint);border:1px solid var(--line)}
+  .empty{color:var(--hint);text-align:center;padding:30px 0}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);
+    background:#000c;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;
+    opacity:0;transition:.2s;z-index:20;max-width:90%;text-align:center}
+  .toast.show{opacity:1}
+  .spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);
+    border-top-color:var(--btn);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎓 Narxoz — записи на потоки</h1>
+  <div class="tabs">
+    <button class="tab active" data-tab="subjects">Предметы</button>
+    <button class="tab" data-tab="targets">Цели / слежка</button>
+  </div>
+</header>
+<main>
+  <div id="view-subjects"></div>
+  <div id="view-targets" hidden></div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+try{ tg?.ready(); tg?.expand(); }catch(e){}
+const INIT = tg?.initData || "";
+
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg;
+  t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
+
+async function api(path, opts={}){
+  const r = await fetch(path, {...opts, headers:{
+    'X-Init-Data': INIT, 'Content-Type':'application/json', ...(opts.headers||{})}});
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error || ('HTTP '+r.status));
+  return data;
+}
+function confirmAsync(msg){
+  return new Promise(res=>{ if(tg?.showConfirm) tg.showConfirm(msg,res); else res(confirm(msg)); });
+}
+const esc = s => (s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const seatBadge = (s,c,f)=>{
+  if(!c) return '<span class="badge b-amber">не открыт</span>';
+  const cls = f>0?'b-green':'b-red';
+  return `<span class="badge ${cls}">${s}/${c}${f>0?' · своб '+f:''}</span>`;
+};
+
+// ---------- SUBJECTS ----------
+let SUBJECTS = [];
+async function loadSubjects(){
+  const box = document.getElementById('view-subjects');
+  box.innerHTML = '<div class="empty"><span class="spin"></span> Загружаю предметы…</div>';
+  try{
+    SUBJECTS = (await api('/api/subjects')).subjects;
+  }catch(e){ box.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; return; }
+  if(!SUBJECTS.length){ box.innerHTML = '<div class="empty">Предметов нет.</div>'; return; }
+  box.innerHTML = SUBJECTS.map((s,i)=>`
+    <div class="card subj" data-i="${i}">
+      <div class="row" onclick="toggleSubj(${i})">
+        <div>
+          <div class="subj-name">${esc(s.name)}</div>
+          <div class="muted">Текущий поток: ${esc(s.current_stream_code||'—')}</div>
+        </div>
+        <div class="chev">▶</div>
+      </div>
+      <div class="streams" id="st-${i}" hidden></div>
+    </div>`).join('');
+}
+async function toggleSubj(i){
+  const card = document.querySelector(`.subj[data-i="${i}"]`);
+  const box = document.getElementById('st-'+i);
+  const opening = box.hidden;
+  card.classList.toggle('open', opening);
+  box.hidden = !opening;
+  if(!opening || box.dataset.loaded) return;
+  box.innerHTML = '<div class="muted" style="padding:8px 0"><span class="spin"></span> Загружаю потоки…</div>';
+  const s = SUBJECTS[i];
+  const qs = new URLSearchParams({curriculum_id:s.curriculum_id, subject_id:s.subject_id,
+    study_years_id:s.study_years_id, period:s.period});
+  let streams;
+  try{ streams = (await api('/api/streams?'+qs)).streams; }
+  catch(e){ box.innerHTML = `<div class="muted">Ошибка: ${esc(e.message)}</div>`; return; }
+  box.dataset.loaded = '1';
+  if(!streams.length){ box.innerHTML = '<div class="muted" style="padding:8px 0">Потоки ещё не открыты.</div>'; return; }
+  box.innerHTML = `<div class="scroll"><table>
+    <tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
+    ${streams.map((st,j)=>`
+      <tr>
+        <td><b>${esc(st.code)}</b></td>
+        <td>${esc(st.teacher||'—')}</td>
+        <td>${st.slots.map(x=>esc(x)).join('<br>')||'—'}</td>
+        <td>${seatBadge(st.students,st.capacity,st.free)}</td>
+      </tr>
+      <tr><td colspan="4"><div class="acts" data-sj="${j}">
+        ${st.free>0 && st.id!==s.current_stream_id ? `<button class="act primary" onclick='reg(${i},${j})'>Записаться сейчас</button>`:''}
+        <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
+        <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>
+      </div></td></tr>`).join('')}
+  </table></div>`;
+  box._streams = streams;
+}
+function subjStream(i,j){ return {s:SUBJECTS[i], st:document.getElementById('st-'+i)._streams[j]}; }
+
+async function reg(i,j){
+  const {s,st} = subjStream(i,j);
+  if(!(await confirmAsync(`Снять тебя с текущего потока и записать на ${st.code}?`))) return;
+  toast('Регистрирую…');
+  try{
+    const r = await api('/api/register',{method:'POST',body:JSON.stringify({
+      icsid:s.icsid, curriculum_id:s.curriculum_id, stream_id:st.id,
+      old_stream_id:s.current_stream_id, label:st.code })});
+    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));
+    if(r.ok){ delete document.getElementById('st-'+i).dataset.loaded; loadSubjects(); }
+  }catch(e){ toast('Ошибка: '+e.message); }
+}
+async function watch(i,j,auto){
+  const {s,st} = subjStream(i,j);
+  toast('Добавляю цель…');
+  try{
+    await api('/api/targets',{method:'POST',body:JSON.stringify({
+      name:s.name, curriculum_id:s.curriculum_id, icsid:s.icsid, subject_id:s.subject_id,
+      study_years_id:s.study_years_id, period:s.period, current_stream_id:s.current_stream_id,
+      stream_id:st.id, stream_code:st.code, auto_register:auto })});
+    toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
+  }catch(e){ toast('Ошибка: '+e.message); }
+}
+
+// ---------- TARGETS ----------
+async function loadTargets(){
+  const box = document.getElementById('view-targets');
+  box.innerHTML = '<div class="empty"><span class="spin"></span> Загружаю цели…</div>';
+  let data;
+  try{ data = await api('/api/targets'); }
+  catch(e){ box.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; return; }
+  const {targets, status} = data;
+  if(!targets.length){ box.innerHTML = '<div class="empty">Целей нет.<br>Добавь на вкладке «Предметы».</div>'; return; }
+  box.innerHTML = targets.map(t=>`
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="subj-name">${esc(t.name||t.stream_code)}</div>
+          <div class="muted">Поток ${esc(t.stream_code||t.stream_id||'—')}
+            ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div>
+        </div>
+        <label class="switch"><input type="checkbox" ${t.enabled?'checked':''}
+          onchange='toggleTarget(${JSON.stringify(t.id)}, this.checked)'><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="muted">Статус: ${esc(status[t.id]||'—')}</span>
+        <div class="acts" style="margin:0">
+          <button class="act ${t.auto_register?'primary':'ghost'}"
+            onclick='setMode(${JSON.stringify(t.id)}, true)'>Авто</button>
+          <button class="act ${!t.auto_register?'primary':'ghost'}"
+            onclick='setMode(${JSON.stringify(t.id)}, false)'>Уведомл.</button>
+          ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}
+        </div>
+      </div>
+    </div>`).join('');
+}
+async function toggleTarget(id,on){ try{ await api('/api/targets/toggle',
+  {method:'POST',body:JSON.stringify({id,enabled:on})}); toast(on?'Включено':'Выключено'); }
+  catch(e){ toast('Ошибка: '+e.message); loadTargets(); } }
+async function setMode(id,auto){ try{ await api('/api/targets/mode',
+  {method:'POST',body:JSON.stringify({id,auto_register:auto})});
+  toast(auto?'Режим: авто-запись':'Режим: уведомление'); loadTargets(); }
+  catch(e){ toast('Ошибка: '+e.message); } }
+async function delTarget(id){ if(!(await confirmAsync('Удалить цель?'))) return;
+  try{ await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})});
+  toast('Удалено'); loadTargets(); }catch(e){ toast('Ошибка: '+e.message); } }
+
+// ---------- TABS ----------
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));
+  const t=b.dataset.tab;
+  document.getElementById('view-subjects').hidden = t!=='subjects';
+  document.getElementById('view-targets').hidden = t!=='targets';
+  (t==='subjects'?loadSubjects:loadTargets)();
+});
+
+if(!INIT){ document.querySelector('main').innerHTML =
+  '<div class="empty">Открой эту страницу через кнопку в Telegram-боте (/app).</div>'; }
+else loadSubjects();
+</script>
+</body>
+</html>
