@@ -33,7 +33,8 @@ fi
 if ! $SUDO docker compose version >/dev/null 2>&1; then
     echo "Плагин docker compose не найден — доустанавливаю..."
     if command -v dnf >/dev/null 2>&1; then
-        $SUDO dnf install -y docker-compose-plugin || true
+        # Для AL2023 пакет называется docker-compose-v2
+        $SUDO dnf install -y docker-compose-v2 || $SUDO dnf install -y docker-compose-plugin || true
     elif command -v yum >/dev/null 2>&1; then
         $SUDO yum install -y docker-compose-plugin || true
     elif command -v apt-get >/dev/null 2>&1; then
