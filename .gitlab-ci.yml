@@ -35,6 +35,7 @@ deploy:
       CHECK_INTERVAL=10
       EOF
     - export SSH_CMD="ssh -i $SSH_PRIVATE_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-    - $SSH_CMD "$SERVER_USER@$SERVER_IP" "mkdir -p /opt/narxoz-bot"
-    - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml .env "$SERVER_USER@$SERVER_IP:/opt/narxoz-bot/"
-    - $SSH_CMD "$SERVER_USER@$SERVER_IP" "cd /opt/narxoz-bot && docker compose up -d --build && docker compose ps"
+    # Заливаем в домашнюю папку сервера (без sudo для rsync)
+    - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml deploy.sh .env "$SERVER_USER@$SERVER_IP:narxoz-bot/"
+    # На сервере: проверит/поставит Docker и поднимет бота
+    - $SSH_CMD "$SERVER_USER@$SERVER_IP" "sh narxoz-bot/deploy.sh"
