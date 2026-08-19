@@ -92,7 +92,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)-7s | %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.StreamHandler(),
+        logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"),
     ],
 )
 log = logging.getLogger("narxoz")
@@ -248,6 +248,129 @@ def notify(text):
             log.warning("Telegram send HTTP %s: %s", status, body[:200])
     except Exception as e:
         log.warning("Telegram send ошибка: %s", e)
+
+
+# ============================================================
+# RUNTIME STATE + TELEGRAM CONTROL (/status /stats /help)
+# ============================================================
+
+STATE = {
+    "start_time": time.time(),
+    "checks": 0,
+    "errors_total": 0,
+    "consec_errors": 0,
+    "last_seats": (0, 0, 0),   # (students, capacity, free)
+    "best_free": 0,            # максимум свободных мест за сессию
+    "last_check_time": 0,
+    "last_error": "",
+    "current_stream_code": None,
+    "tg_offset": 0,            # для getUpdates
+}
+
+
+def fmt_dur(sec):
+    sec = int(sec)
+    h, m, s = sec // 3600, (sec % 3600) // 60, sec % 60
+    if h:
+        return f"{h}ч {m}м"
+    if m:
+        return f"{m}м {s}с"
+    return f"{s}с"
+
+
+def status_text():
+    up = time.time() - STATE["start_time"]
+    st, cap, free = STATE["last_seats"]
+    lines = [
+        "📊 СТАТУС",
+        f"Цель: {TARGET_CODE} ({TARGET_TEACHER})",
+        f"{TARGET_DAY} {TARGET_TIMES}, ауд.{TARGET_ROOM}",
+        f"Текущий поток: {STATE.get('current_stream_code')}",
+        f"Места: {st}/{cap} (свободно {free})",
+        f"Проверок: {STATE['checks']} | интервал {CHECK_INTERVAL:g}с",
+        f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
+        f"Аптайм: {fmt_dur(up)}",
+    ]
+    if STATE["last_check_time"]:
+        ago = int(time.time() - STATE["last_check_time"])
+        lines.append(f"Посл. проверка: {ago}с назад")
+    if STATE["last_error"]:
+        lines.append(f"Посл. ошибка: {STATE['last_error']}")
+    return "\n".join(lines)
+
+
+def stats_text():
+    up = time.time() - STATE["start_time"]
+    rate = STATE["checks"] / (up / 60) if up > 0 else 0
+    return "\n".join([
+        "📈 АНАЛИТИКА",
+        f"Всего проверок: {STATE['checks']}",
+        f"Темп: {rate:.1f}/мин",
+        f"Макс. свободно за сессию: {STATE['best_free']}",
+        f"Всего ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
+        f"Аптайм: {fmt_dur(up)}",
+    ])
+
+
+def tg_api(method, **params):
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    _, body = _request("GET", url)
+    return json.loads(body)
+
+
+def tg_drain():
+    """Пропускаем старые апдейты при старте, чтобы не отвечать на устаревшие команды."""
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        res = tg_api("getUpdates", offset=-1, timeout=0).get("result", [])
+        if res:
+            STATE["tg_offset"] = res[-1]["update_id"] + 1
+    except Exception as e:
+        log.warning("tg_drain: %s", e)
+
+
+def poll_commands():
+    """Читает команды из Telegram и отвечает. Отвечает только владельцу chat_id."""
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        data = tg_api("getUpdates", offset=STATE["tg_offset"], timeout=0)
+    except Exception as e:
+        log.debug("getUpdates: %s", e)
+        return
+    for upd in data.get("result", []):
+        STATE["tg_offset"] = upd["update_id"] + 1
+        msg = upd.get("message") or upd.get("edited_message") or {}
+        chat = msg.get("chat") or {}
+        text = (msg.get("text") or "").strip()
+        if not text.startswith("/"):
+            continue
+        if _tg_chat_id and str(chat.get("id")) != str(_tg_chat_id):
+            log.warning("Игнорирую команду от чужого chat_id=%s", chat.get("id"))
+            continue
+        cmd = text.split()[0].lstrip("/").split("@")[0].lower()
+        if cmd in ("status", "start"):
+            notify(status_text())
+        elif cmd == "stats":
+            notify(stats_text())
+        elif cmd == "help":
+            notify("Команды:\n/status — статус и места\n/stats — аналитика\n/help — помощь")
+        else:
+            notify(f"Неизвестная команда: /{cmd}\n/help — список")
+
+
+def wait(seconds):
+    """Ждём seconds, но во время ожидания опрашиваем команды Telegram (отклик ~2с)."""
+    end = time.time() + seconds
+    while True:
+        poll_commands()
+        remain = end - time.time()
+        if remain <= 0:
+            return
+        time.sleep(min(2.0, remain))
 
 
 # ============================================================
@@ -456,28 +579,36 @@ def main():
     log.info("Интервал проверки: %ss", CHECK_INTERVAL)
     log.info("=" * 70)
 
+    STATE["start_time"] = time.time()
     _tg_resolve_chat_id()
+    tg_drain()
 
     auth = Auth(USERNAME, PASSWORD)
     auth.login()
     params = discover(auth)
+    STATE["current_stream_code"] = params.get("current_stream_code")
 
     notify(
         f"🤖 Бот запущен.\nЦель: {TARGET_CODE} ({TARGET_TEACHER})\n"
         f"{TARGET_DAY} {TARGET_TIMES}, ауд.{TARGET_ROOM}\n"
-        f"Текущий поток: {params.get('current_stream_code')}"
+        f"Текущий поток: {params.get('current_stream_code')}\n"
+        f"Команды: /status /stats /help"
     )
 
-    check = 0
     while True:
-        check += 1
+        STATE["checks"] += 1
+        check = STATE["checks"]
         try:
             target, _ = find_target(auth, params)
+            STATE["consec_errors"] = 0  # успешный запрос
             if target is None:
-                time.sleep(CHECK_INTERVAL)
+                wait(CHECK_INTERVAL)
                 continue
 
             students, capacity, free = stream_seats(target)
+            STATE["last_seats"] = (students, capacity, free)
+            STATE["best_free"] = max(STATE["best_free"], free)
+            STATE["last_check_time"] = time.time()
 
             # уже записаны в целевой?
             if target["id"] == params.get("current_stream_id"):
@@ -489,7 +620,7 @@ def main():
                      check, TARGET_CODE, students, capacity, free)
 
             if free <= 0:
-                time.sleep(CHECK_INTERVAL)
+                wait(CHECK_INTERVAL)
                 continue
 
             # МЕСТО ЕСТЬ
@@ -520,13 +651,29 @@ def main():
                 return
 
             # grab не удался — продолжаем ждать
-            time.sleep(CHECK_INTERVAL)
+            wait(CHECK_INTERVAL)
 
         except KeyboardInterrupt:
             raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
+            # Ожидаемые временные сбои (таймаут/сеть/5xx) — без трейсбека, с бэкоффом.
+            STATE["errors_total"] += 1
+            STATE["consec_errors"] += 1
+            STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+            backoff = min(CHECK_INTERVAL * STATE["consec_errors"], 60)
+            log.warning("CHECK #%d сеть/сервер недоступен (%d подряд): %s — повтор через %ds",
+                        check, STATE["consec_errors"], STATE["last_error"], int(backoff))
+            if STATE["consec_errors"] == 5:
+                notify(f"⚠️ 5 ошибок подряд (сеть/сервер), продолжаю попытки.\n"
+                       f"Посл.: {STATE['last_error']}")
+            wait(backoff)
         except Exception as e:
-            log.exception("CHECK #%d ошибка: %s", check, e)
-            time.sleep(CHECK_INTERVAL)
+            # Непредвиденное — полный трейсбек.
+            STATE["errors_total"] += 1
+            STATE["consec_errors"] += 1
+            STATE["last_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+            log.exception("CHECK #%d непредвиденная ошибка: %s", check, e)
+            wait(CHECK_INTERVAL)
 
 
 if __name__ == "__main__":
