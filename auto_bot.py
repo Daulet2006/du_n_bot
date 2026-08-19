@@ -31,6 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -203,25 +204,52 @@ class Auth:
         return token
 
     def valid_token(self):
+        # Логин под локом (double-check), чтения токена — без лока (конкурентно).
         if not self.token or (self.exp and time.time() > self.exp - 60):
-            self.login()
+            with self.lock:
+                if not self.token or (self.exp and time.time() > self.exp - 60):
+                    self.login()
         return self.token
 
     def call(self, method, url, json_body=None):
-        """API-вызов с авто-перелогином. Сериализован блокировкой (loop + сервер)."""
-        with self.lock:
-            token = self.valid_token()
-            try:
-                return api_json(method, url, token, json_body)
-            except ApiError as e:
-                if e.status == 401:
-                    log.warning("401 -> перелогин")
+        """API-вызов с авто-перелогином. Чтения идут параллельно — лок только на логин."""
+        token = self.valid_token()
+        try:
+            return api_json(method, url, token, json_body)
+        except ApiError as e:
+            if e.status == 401:
+                log.warning("401 -> перелогин")
+                with self.lock:
                     self.login()
-                    return api_json(method, url, self.token, json_body)
-                raise
+                return api_json(method, url, self.token, json_body)
+            raise
 
 
 AUTH = None  # заполняется в main()
+
+# --- лёгкий TTL-кэш (общий для монитора и HTTP-эндпоинтов), чтобы не долбить Narxoz ---
+CACHE_TTL = float(env("CACHE_TTL", "30"))
+_cache = {}
+_cache_lock = threading.Lock()
+_pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "8")))
+
+
+def cached(key, producer, ttl=CACHE_TTL):
+    now = time.time()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+    value = producer()  # сеть — вне лока
+    with _cache_lock:
+        _cache[key] = (now + ttl, value)
+    return value
+
+
+def cache_clear(prefix=""):
+    with _cache_lock:
+        for k in [k for k in _cache if k.startswith(prefix)]:
+            _cache.pop(k, None)
 
 
 # ============================================================
@@ -529,9 +557,24 @@ def streams_url(t):
     )
 
 
-def fetch_streams(t):
+def _fetch_streams_raw(t):
     data = AUTH.call("GET", streams_url(t))
     return data if isinstance(data, list) else (data.get("content") or [])
+
+
+def fetch_streams(t, fresh=False):
+    """Потоки предмета. fresh=True (монитор) — всегда свежие; иначе из TTL-кэша."""
+    if fresh:
+        streams = _fetch_streams_raw(t)
+        with _cache_lock:
+            _cache["streams:" + str(t["subject_id"])] = (time.time() + CACHE_TTL, streams)
+        return streams
+    return cached("streams:" + str(t["subject_id"]), lambda: _fetch_streams_raw(t))
+
+
+def fetch_all_streams(subjects):
+    """Параллельно тянет потоки по всем предметам (кэш + пул потоков)."""
+    return list(_pool.map(lambda s: (s, fetch_streams(s)), subjects))
 
 
 def matches_fuzzy(stream, t):
@@ -598,6 +641,7 @@ def grab_stream(icsid, curriculum_id, new_id, old_id, label):
         unselect(icsid)
         try:
             register(curriculum_id, new_id)
+            cache_clear()  # регистрация изменила данные — сбрасываем кэш
             return True, f"Зарегистрирован на {label}."
         except ApiError as e:
             log.error("Register не удался: %s", e)
@@ -616,12 +660,14 @@ def grab_stream(icsid, curriculum_id, new_id, old_id, label):
 # DISCOVERY (для сидирования дефолтной цели)
 # ============================================================
 
-def all_subjects():
-    """Плоский список всех предметов по всем учебным планам."""
-    out = []
-    for cur in AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums"):
+def _all_subjects_raw():
+    curriculums = AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums")
+
+    def subjects_of(cur):
         cid = cur["id"]
-        for row in AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects"):
+        rows = AUTH.call("GET", f"{BASE_URL}/api/individual-curriculums/{cid}/subjects")
+        out = []
+        for row in rows:
             subj = row.get("subject") or {}
             name = subj.get("nameRu") or subj.get("nameEn") or subj.get("nameKz") or ""
             out.append({
@@ -634,7 +680,17 @@ def all_subjects():
                 "current_stream_id": row.get("academicStreamId"),
                 "current_stream_code": (row.get("academicStream") or {}).get("code"),
             })
-    return out
+        return out
+
+    result = []
+    for part in _pool.map(subjects_of, curriculums):  # планы — параллельно
+        result.extend(part)
+    return result
+
+
+def all_subjects():
+    """Плоский список всех предметов (TTL-кэш)."""
+    return cached("subjects", _all_subjects_raw)
 
 
 def seed_default_target():
@@ -676,7 +732,7 @@ def seed_default_target():
 
 def process_target(t):
     tid = t.get("id")
-    streams = fetch_streams(t)
+    streams = fetch_streams(t, fresh=True)  # монитору нужны живые места
     s = pick_stream(streams, t)
     if s is None:
         STATE["target_status"][tid] = "поток не открыт"
@@ -761,14 +817,17 @@ def api_streams(q):
 
 
 def api_my():
-    """Мои текущие регистрации + слоты расписания (для сетки)."""
+    """Мои текущие регистрации + слоты расписания (параллельно, из кэша)."""
+    subjects = all_subjects()
+    registered = [s for s in subjects if s.get("current_stream_id")]
+    streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(registered)}
     out = []
-    for s in all_subjects():
+    for s in subjects:
         item = {"name": s["name"], "code": s.get("current_stream_code"),
                 "stream_id": s.get("current_stream_id"), "teacher": "",
                 "slots": [], "registered": bool(s.get("current_stream_id"))}
         if s.get("current_stream_id"):
-            cur = next((x for x in fetch_streams(s)
+            cur = next((x for x in streams_by_subj.get(s["subject_id"], [])
                         if x.get("id") == s["current_stream_id"]), None)
             if cur:
                 item["teacher"] = teacher_name(cur)
@@ -801,15 +860,26 @@ def _conflict(a, b):
 WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
 
 
+def _cand_pref(c, profile):
+    """Меньше = предпочтительнее. Чтобы первое найденное решение было хорошим."""
+    days = set(d for (d, _s, _e) in c["m"])
+    if profile == "work":
+        if days and days <= {"SATURDAY"}:
+            return 0
+        morning = all(e <= 13 * 60 for (d, _s, e) in c["m"] if d in WEEKDAYS)
+        return 1 if morning else 2
+    return len(days)  # study: кандидат на меньшем числе дней — лучше
+
+
 def api_plan(profile):
     """Эвристический подбор расписания: по одному потоку на предмет, без
     пересечений, под профиль. profile: 'work' (максимум суббота, будни —
     единым утренним/вечерним блоком) или 'study' (плотно, минимум дней).
     Возвращает предложение — регистрация остаётся ручной (необратимо)."""
     cand_lists = []
-    for s in all_subjects():
+    for s, streams in fetch_all_streams(all_subjects()):
         cands = []
-        for x in fetch_streams(s):
+        for x in streams:
             _st, _cap, free = stream_seats(x)
             is_cur = x.get("id") == s.get("current_stream_id")
             if free > 0 or is_cur:
@@ -819,12 +889,15 @@ def api_plan(profile):
                     "m": _slot_minutes(schedule_slots(x)),
                 })
         if cands:
+            # порядок под профиль -> первое найденное решение уже хорошее (важно при отсечке)
+            cands.sort(key=lambda c: _cand_pref(c, profile))
             cand_lists.append(cands)
 
     order = sorted(cand_lists, key=len)
     best = {"score": None}
     nodes = [0]
-    CAP = 200000  # ponytail: жёсткий предел перебора, дальше отдаём лучшее найденное
+    CAP = 20000            # ponytail: предел перебора; кандидаты упорядочены — отсечка не вредит
+    deadline = time.time() + 2.0   # и жёсткий бюджет по времени, чтобы не грузить CPU
 
     def score(chosen):
         placed = [c for c in chosen if c]
@@ -846,9 +919,12 @@ def api_plan(profile):
             sc -= 100 * len(used)
         return sc, unplaced, sorted(used)
 
+    stopped = [False]
+
     def bt(i, chosen, occupied):
         nodes[0] += 1
-        if nodes[0] > CAP:
+        if nodes[0] > CAP or time.time() > deadline:
+            stopped[0] = True
             return
         if i == len(order):
             m = score(chosen)
@@ -876,7 +952,7 @@ def api_plan(profile):
             assignment.append({"unplaced": True})
     _sc, unplaced, days = best.get("meta", (0, 0, []))
     return {"profile": profile, "assignment": assignment, "days": days,
-            "unplaced": unplaced, "capped": nodes[0] > CAP}
+            "unplaced": unplaced, "capped": stopped[0]}
 
 
 class Handler(BaseHTTPRequestHandler):
