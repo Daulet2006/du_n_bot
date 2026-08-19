@@ -1039,24 +1039,46 @@ def register(auth, curriculum_id, academic_stream_id):
                   "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID}))
 
 
+def subject_current_stream(auth, curriculum_id, icsid):
+    """academicStreamId, на который юзер сейчас записан по предмету (или None)."""
+    try:
+        for r in auth.call("GET", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/subjects"):
+            if r.get("id") == icsid:
+                return r.get("academicStreamId")
+    except Exception as e:
+        log.warning("subject_current_stream: %s", e)
+    return None
+
+
 def grab_stream(auth, icsid, curriculum_id, new_id, old_id, label):
     with auth.lock:  # на юзера: не даём двум записям пересечься
-        log.warning("[%s] СНИМАЮСЬ (icsid=%s) -> РЕГИСТРИРУЮ %s", auth.uid, icsid, label)
-        unselect(auth, icsid)
+        # снимаемся с текущего ТОЛЬКО если он есть (иначе unselect -> 500 "id must not be null")
+        if old_id:
+            log.warning("[%s] СНИМАЮСЬ (icsid=%s)", auth.uid, icsid)
+            try:
+                unselect(auth, icsid)
+            except ApiError as e:
+                log.warning("[%s] unselect не удался (%s) — продолжаю к register", auth.uid, e.status)
+        log.warning("[%s] РЕГИСТРИРУЮ %s (%s)", auth.uid, label, new_id)
         try:
             register(auth, curriculum_id, new_id)
-            cache_clear(f"{auth.uid}:")
-            return True, f"Зарегистрирован на {label}."
         except ApiError as e:
             if old_id:
                 try:
                     register(auth, curriculum_id, old_id)
-                    return False, (f"Место было, но регистрация на {label} не прошла "
-                                   f"({e.status}). Вернулся в старый поток.")
+                    return False, (f"Регистрация на {label} не прошла ({e.status}). "
+                                   f"Вернулся в старый поток.")
                 except ApiError as e2:
                     return False, (f"❗️СРОЧНО: не записался на {label} и не вернулся "
                                    f"в старый ({e2.status}). Проверь вручную!")
             return False, f"Регистрация на {label} не прошла ({e.status})."
+        # ПОДТВЕРЖДЕНИЕ: реально ли встал нужный поток
+        actual = subject_current_stream(auth, curriculum_id, icsid)
+        cache_clear(f"{auth.uid}:")
+        if actual == new_id:
+            return True, f"Зарегистрирован на {label}."
+        return False, (f"Сервер принял запрос ({label}), но регистрация НЕ подтвердилась "
+                       f"(сейчас поток: {actual or 'нет'}). Проверь на сайте вручную.")
 
 
 # ============================================================
