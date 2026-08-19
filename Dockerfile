@@ -21,4 +21,4 @@ WORKDIR /app
 COPY --chown=65532:65532 --from=build /install/lib/python3.11/site-packages /app/site-packages
 COPY --chown=65532:65532 --from=build /app/auto_bot.py .
 
-CMD ["/usr/bin/python3.11", "auto_bot.py"]
+CMD ["auto_bot.py"]
