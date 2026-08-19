@@ -11,15 +11,12 @@ if command -v docker >/dev/null 2>&1; then
 else
     echo "Docker не найден — устанавливаю..."
     if command -v dnf >/dev/null 2>&1; then
-        # Amazon Linux 2023 / Fedora / RHEL 9
         $SUDO dnf update -y
         $SUDO dnf install -y docker
     elif command -v yum >/dev/null 2>&1; then
-        # Amazon Linux 2 / CentOS
         $SUDO yum update -y
         $SUDO yum install -y docker
     else
-        # Ubuntu / Debian
         if command -v curl >/dev/null 2>&1; then
             curl -fsSL https://get.docker.com | $SUDO sh
         else
@@ -29,17 +26,20 @@ else
     $SUDO systemctl enable --now docker 2>/dev/null || $SUDO service docker start || true
 fi
 
-# --- docker compose plugin: есть? ---
+# --- Docker Compose Plugin: гарантированная установка ---
+CLI_PLUGINS_DIR="/usr/libexec/docker/cli-plugins"
 if ! $SUDO docker compose version >/dev/null 2>&1; then
-    echo "Плагин docker compose не найден — доустанавливаю..."
-    if command -v dnf >/dev/null 2>&1; then
-        # Для AL2023 пакет называется docker-compose-v2
-        $SUDO dnf install -y docker-compose-v2 || $SUDO dnf install -y docker-compose-plugin || true
-    elif command -v yum >/dev/null 2>&1; then
-        $SUDO yum install -y docker-compose-plugin || true
-    elif command -v apt-get >/dev/null 2>&1; then
-        $SUDO apt-get update -y && $SUDO apt-get install -y docker-compose-plugin || true
-    fi
+    echo "Плагин docker compose не найден — скачиваю напрямую с GitHub..."
+    $SUDO mkdir -p "$CLI_PLUGINS_DIR"
+    
+    # Определяем архитектуру (x86_64 или aarch64)
+    ARCH=$(uname -m)
+    if [ "$ARCH" = "x86_64" ]; then ARCH="x86_64"; fi
+    if [ "$ARCH" = "aarch64" ]; then ARCH="aarch64"; fi
+
+    # Скачиваем последнюю стабильную версию плагина
+    $SUDO curl -SL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" -o "${CLI_PLUGINS_DIR}/docker-compose"
+    $SUDO chmod +x "${CLI_PLUGINS_DIR}/docker-compose"
 fi
 
 # --- Деплой ---
