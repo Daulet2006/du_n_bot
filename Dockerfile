@@ -3,6 +3,8 @@ FROM python:3.11-slim AS build
 WORKDIR /app
 
 RUN mkdir -p /install/lib/python3.11/site-packages
+# Создаем директорию для логов в build-стадии
+RUN mkdir -p /app/logs
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
@@ -17,7 +19,8 @@ ENV PYTHONPATH=/app/site-packages
 
 WORKDIR /app
 
-# Создаем папку для логов и передаем права пользователю nonroot (UID 65532)
+# Передаем права владельца (65532:65532) на директорию с логами и файлы
+COPY --chown=65532:65532 --from=build /app/logs /app/logs
 COPY --chown=65532:65532 --from=build /install/lib/python3.11/site-packages /app/site-packages
 COPY --chown=65532:65532 --from=build /app/auto_bot.py .
 

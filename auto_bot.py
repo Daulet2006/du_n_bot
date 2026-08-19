@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -90,7 +91,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-7s | %(message)s",
     handlers=[
-        logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"),
+        logging.StreamHandler(sys.stdout),
         logging.StreamHandler(),
     ],
 )
