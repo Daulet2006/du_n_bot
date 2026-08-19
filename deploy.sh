@@ -34,14 +34,12 @@ ARCH=$(uname -m)
 if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
 if [ "$ARCH" = "aarch64" ]; then ARCH="arm64"; fi
 
-# --- Docker Buildx Plugin: гарантированная установка ---
-if ! $SUDO docker buildx version >/dev/null 2>&1; then
-    echo "Плагин docker buildx не найден — скачиваю с GitHub..."
-    $SUDO curl -SL "https://github.com/docker/buildx/releases/download/v0.17.1/buildx-v0.17.1.linux-${ARCH}" -o "${CLI_PLUGINS_DIR}/docker-buildx"
-    $SUDO chmod +x "${CLI_PLUGINS_DIR}/docker-buildx"
-fi
+# --- Обновляем Buildx до v0.17.1 (принудительно) ---
+echo "Обновляю docker buildx..."
+$SUDO curl -SL "https://github.com/docker/buildx/releases/download/v0.17.1/buildx-v0.17.1.linux-${ARCH}" -o "${CLI_PLUGINS_DIR}/docker-buildx"
+$SUDO chmod +x "${CLI_PLUGINS_DIR}/docker-buildx"
 
-# --- Docker Compose Plugin: гарантированная установка ---
+# --- Обновляем Docker Compose (принудительно) ---
 if ! $SUDO docker compose version >/dev/null 2>&1; then
     echo "Плагин docker compose не найден — скачиваю с GitHub..."
     COMPOSE_ARCH=$(uname -m)
