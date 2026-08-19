@@ -2,16 +2,13 @@
 #
 # Что нужно задать один раз в GitLab:
 #   Settings -> CI/CD -> Variables (Masked, Protected):
-#     SSH_PRIVATE_KEY   тип "File"  -> вставь содержимое d100.pem
-#     SERVER_USER       напр. ubuntu / root
-#     SERVER_IP         напр. 12.34.56.78
+#     SSH_PRIVATE_KEY   тип "File"  -> вставь содержимое tg_pem.pem
+#     SERVER_USER       ec2-user (для Amazon Linux 2023)
+#     SERVER_IP         <server-ip>
 #     NARXOZ_USERNAME   <narxoz-login>
 #     NARXOZ_PASSWORD   ******
 #     TELEGRAM_BOT_TOKEN 8888...:AA...
 #     TELEGRAM_CHAT_ID  1893161686
-#
-# На сервере заранее должны стоять docker + docker compose plugin.
-# Пайплайн заливает файлы в /opt/narxoz-bot и делает docker compose up -d --build.
 
 stages: [deploy]
 
@@ -27,8 +24,7 @@ deploy:
     - sed -i -e '$a\' key.pem
     - chmod 600 key.pem
   script:
-    # .env для сервера собираем из CI-переменных (в репозиторий он не попадает).
-    # Остальные TARGET_* берутся из значений по умолчанию в auto_bot.py.
+    # .env для сервера собираем из CI-переменных
     - |
       cat > .env <<EOF
       NARXOZ_USERNAME=$NARXOZ_USERNAME
@@ -38,7 +34,7 @@ deploy:
       CHECK_INTERVAL=10
       EOF
     - export SSH_CMD="ssh -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-    # Заливаем в домашнюю папку сервера (без sudo для rsync)
+    # Заливаем в домашнюю папку сервера
     - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml deploy.sh .env "$SERVER_USER@$SERVER_IP:narxoz-bot/"
     # На сервере: проверит/поставит Docker и поднимет бота
     - $SSH_CMD "$SERVER_USER@$SERVER_IP" "sh narxoz-bot/deploy.sh"
