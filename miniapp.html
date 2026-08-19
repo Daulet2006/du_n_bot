@@ -80,6 +80,11 @@
   .cal-ev .et{font-weight:700;opacity:.9}
   .cal-ev .en{font-weight:600;margin-top:1px}
   .cal-ev .er{opacity:.7;margin-top:1px}
+  .cal-ev{cursor:pointer}
+  /* модалка-карточка */
+  .modal-bg{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:50}
+  .modal{background:var(--bg);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px 24px;max-height:86vh;overflow:auto;animation:up .18s ease}
+  @keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
   input,textarea{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:6px}
   label.f{display:block;margin-bottom:10px;font-size:13px;color:var(--hint)}
   .big{width:100%;padding:13px;border:none;border-radius:12px;background:var(--btn);color:var(--btn-text);font-weight:700;font-size:15px;cursor:pointer;margin-top:6px}
@@ -266,8 +271,28 @@ async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавл�
 function colorFor(name){let h=0;for(let i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return h;}
 const mmv=t=>{if(!t)return null;const p=t.trim().split(':');return p.length<2?null:parseInt(p[0])*60+parseInt(p[1]);};
 const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-function slotsOf(reg){const evs=[];reg.forEach(x=>(x.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();
-  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({day,s,e,name:x.name,code:x.code,room:sl.room,teacher:x.teacher});}));return evs;}
+let MY_ITEMS=[];
+function slotsOf(reg){const evs=[];reg.forEach((x,si)=>(x.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();
+  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({si,day,s,e,name:x.name,code:x.code,room:sl.room,teacher:x.teacher});}));return evs;}
+function openModal(html){closeModal();const d=document.createElement('div');d.className='modal-bg';d.id='modal';
+  d.onclick=e=>{if(e.target===d)closeModal();};d.innerHTML=`<div class="modal">${html}</div>`;document.body.appendChild(d);}
+function closeModal(){const m=document.getElementById('modal');if(m)m.remove();}
+function showClass(si){const it=MY_ITEMS[si];if(!it)return;
+  const slots=(it.slots||[]).map(sl=>`<div class="sess"><div class="t">${esc(sl.time)}</div>
+    <div>${dayRu(sl.day)} · ауд. ${esc(sl.room||'—')}${sl.building?' · '+esc(sl.building):''}</div></div>`).join('');
+  openModal(`<div class="row"><div class="subj-name" style="font-size:16px">${esc(it.name)}</div>
+      <button class="act ghost" onclick="closeModal()">✕</button></div>
+    <div class="muted" style="margin:6px 0 12px">Поток <b>${esc(it.code||'—')}</b> · ${seatBadge(it.students,it.capacity,it.free)}</div>
+    <div class="card" style="margin:0 0 12px"><div>👤 ${esc(it.teacher||'—')}</div>
+      ${it.building?`<div class="muted" style="margin-top:4px">🏢 ${esc(it.building)}</div>`:''}</div>
+    <div class="day-h">Занятия</div>${slots||'<div class="muted">—</div>'}
+    <button class="big danger" style="background:transparent;color:var(--red);border:1px solid var(--line);margin-top:16px" onclick="unselectFromModal(${si})">Отменить запись на этом потоке</button>`);
+}
+async function unselectFromModal(si){const it=MY_ITEMS[si];
+  if(!(await confirmAsync(`Отменить запись на ${it.code||'потоке'}? По предмету «${it.name}» останешься без потока.`)))return;
+  closeModal();toast('Отменяю…');
+  try{await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:it.icsid})});store.clearApi();toast('✅ Отменено');loadMy();}
+  catch(e){toast('Ошибка: '+e.message);}}
 function renderCalendar(reg){
   const evs=slotsOf(reg);
   if(!evs.length)return '<div class="empty">Расписание пустое.</div>';
@@ -282,7 +307,7 @@ function renderCalendar(reg){
   DAYS.forEach(([code,ru],di)=>{
     const de=evs.filter(e=>idx[e.day]===di);
     const evhtml=de.map(ev=>{const h=colorFor(ev.name),top=(ev.s-minS)*PX,hh=Math.max((ev.e-ev.s)*PX,26);
-      return `<div class="cal-ev" style="top:${top}px;height:${hh}px;background:hsla(${h},70%,55%,.16);border-left-color:hsl(${h},70%,52%)">
+      return `<div class="cal-ev" onclick="showClass(${ev.si})" style="top:${top}px;height:${hh}px;background:hsla(${h},70%,55%,.16);border-left-color:hsl(${h},70%,52%)">
         <div class="et">${fmtM(ev.s)} – ${fmtM(ev.e)}</div><div class="en">${esc(ev.name)}</div>${ev.code?`<div class="er">${esc(ev.code)}</div>`:''}${ev.teacher?`<div class="er">${esc(ev.teacher)}</div>`:''}${ev.room?`<div class="er">ауд. ${esc(ev.room)}</div>`:''}</div>`;}).join('');
     days+=`<div class="cal-day"><div class="cal-dh${di===todayIdx?' today':''}">${ru}</div>
       <div class="cal-col" style="height:${H}px;background-image:repeating-linear-gradient(var(--line) 0 1px, transparent 1px ${HOURPX}px)">${evhtml}</div></div>`;
@@ -290,10 +315,10 @@ function renderCalendar(reg){
   return `<div class="cal-wrap"><div class="cal"><div class="cal-times">${gutter}</div>${days}</div></div>`;
 }
 function renderDayList(reg){
-  const byDay={};reg.forEach(x=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code,teacher:x.teacher});}));
+  const byDay={};reg.forEach((x,si)=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,si,name:x.name,code:x.code,teacher:x.teacher});}));
   let grid='';
   DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
-    if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.time)}</div>
+    if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess" style="cursor:pointer" onclick="showClass(${s.si})"><div class="t">${esc(s.time)}</div>
       <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div>
       ${s.teacher?`<div class="muted">👤 ${esc(s.teacher)}</div>`:''}<div class="muted">📍 ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
   return grid||'<div class="empty">Расписание пустое.</div>';
@@ -303,9 +328,10 @@ function setMyView(v){MY_VIEW=v;loadMy();}
 function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
   const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
   const items=data.items,reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
+  MY_ITEMS=reg;
   box.innerHTML=`<div class="card"><div class="subj-name">📋 Мои записи (${reg.length})</div>
     <div class="scroll"><table><tr><th>Предмет</th><th>Поток</th><th>Преподаватель</th></tr>
-    ${reg.map(x=>`<tr><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
+    ${reg.map((x,i)=>`<tr onclick="showClass(${i})" style="cursor:pointer"><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
     ${notReg.length?`<div class="muted" style="margin-top:8px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}</div>
     <div class="modes">
       <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Календарь</button>

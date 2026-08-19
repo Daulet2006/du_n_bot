@@ -1158,16 +1158,21 @@ def api_my(auth):
     out = []
     for s in subjects:
         item = {"name": s["name"], "subject_id": s["subject_id"],
+                "curriculum_id": s["curriculum_id"], "icsid": s["icsid"],
                 "code": s.get("current_stream_code"),
                 "stream_id": s.get("current_stream_id"), "teacher": "",
-                "slots": [], "registered": bool(s.get("current_stream_id"))}
+                "slots": [], "building": "", "students": 0, "capacity": 0, "free": 0,
+                "registered": bool(s.get("current_stream_id"))}
         if s.get("current_stream_id"):
             cur = next((x for x in streams_by_subj.get(s["subject_id"], [])
                         if x.get("id") == s["current_stream_id"]), None)
             if cur:
                 item["teacher"] = teacher_name(cur)
-                item["slots"] = [{"day": day, "time": tt, "room": room}
-                                 for (day, tt, room, _b) in schedule_slots(cur)]
+                item["students"], item["capacity"], item["free"] = stream_seats(cur)
+                slots = schedule_slots(cur)
+                item["slots"] = [{"day": day, "time": tt, "room": room, "building": bld}
+                                 for (day, tt, room, bld) in slots]
+                item["building"] = next((b for (_d, _t, _r, b) in slots if b), "")
         out.append(item)
     return out
 
