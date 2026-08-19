@@ -95,7 +95,9 @@
 </head>
 <body>
 <header id="hdr" hidden>
-  <h1>🎓 Narxoz — записи и расписание</h1>
+  <h1 style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <span>🎓 Narxoz — записи</span>
+    <span onclick="showGuide()" style="cursor:pointer;font-size:14px;font-weight:600;color:var(--link)">❓ гайд</span></h1>
   <div class="tabs" id="tabs"></div>
 </header>
 <main id="app"><div class="empty"><span class="spin"></span> Загрузка…</div></main>
@@ -267,6 +269,18 @@ function slotsOf(reg){const evs=[];reg.forEach((x,si)=>(x.slots||[]).forEach(sl=
 function openModal(html){closeModal();const d=document.createElement('div');d.className='modal-bg';d.id='modal';
   d.onclick=e=>{if(e.target===d)closeModal();};d.innerHTML=`<div class="modal">${html}</div>`;document.body.appendChild(d);}
 function closeModal(){const m=document.getElementById('modal');if(m)m.remove();}
+function showGuide(){openModal(`
+  <div class="row"><div class="subj-name" style="font-size:16px">❓ Как пользоваться</div>
+    <button class="act ghost" onclick="closeModal()">✕</button></div>
+  <div class="card" style="margin:10px 0"><b>📚 Предметы</b><div class="muted" style="margin-top:4px">
+    Тапни предмет → откроются его потоки (препод, расписание, места). 🟢 зелёный — твой текущий поток, 🔴 красный — конфликт по времени (записаться нельзя). Кнопки: «Записаться», «Авто-запись» (запишет сам, как появится место), «Уведомлять».</div></div>
+  <div class="card" style="margin:10px 0"><b>🗓 Моё расписание</b><div class="muted" style="margin-top:4px">
+    Два вида: «Календарь» (недельная сетка) и «По дням». Тапни любую пару — карточка с преподом, корпусом, местами и кнопкой отмены записи.</div></div>
+  <div class="card" style="margin:10px 0"><b>🧭 Планировщик</b><div class="muted" style="margin-top:4px">
+    Подбирает расписание из всех потоков. «Учёба» — максимально сжато (меньше дней = больше выходных). «Работа» — максимум суббота, будни только утром ИЛИ вечером (на выбор). Прямо из плана можно записаться или поставить слежку.</div></div>
+  <div class="card" style="margin:10px 0"><b>🎯 Цели / слежка</b><div class="muted" style="margin-top:4px">
+    Список твоих слежек. «Авто» — бот сам запишет, когда освободится место. «Уведомл.» — просто пришлёт сообщение. Тумблер вкл/выкл. Уведомления приходят тебе в этот чат.</div></div>
+  <div class="muted" style="font-size:12px">Если что-то не обновилось — смахни мини-апп и открой заново (/app).</div>`);}
 function showClass(si){const it=MY_ITEMS[si];if(!it)return;
   const slots=(it.slots||[]).map(sl=>`<div class="sess"><div class="t">${esc(sl.time)}</div>
     <div>${dayRu(sl.day)} · ауд. ${esc(sl.room||'—')}${sl.building?' · '+esc(sl.building):''}</div></div>`).join('');
@@ -425,7 +439,8 @@ function loadAdmin(){
       ${(d.preapproved||[]).length?`<div class="muted" style="margin-top:8px">В вайтлисте: ${d.preapproved.map(u=>`@${esc(u)} <span onclick='rmUser(${JSON.stringify(u)})' style="cursor:pointer;color:var(--red)">✕</span>`).join(' · ')}</div>`:''}
       <div class="muted" style="margin-top:6px;font-size:12px">Он получит доступ автоматически, когда войдёт и введёт свой логин/пароль Narxoz.</div></div>
     <div class="card"><div class="subj-name">📢 Рассылка всем</div>
-      <textarea id="ad-bc" rows="3" placeholder="Текст обновления…"></textarea>
+      <div class="acts" style="margin:8px 0">${BC_TEMPLATES.map((t,i)=>`<button class="act ghost" onclick="fillBC(${i})">${esc(t.label)}</button>`).join('')}</div>
+      <textarea id="ad-bc" rows="3" placeholder="Текст обновления… (или выбери готовый шаблон выше)"></textarea>
       <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>
     <div class="subj-name" style="margin:6px 2px 8px">👥 Пользователи (${d.users.length})</div>
     ${d.users.map(u=>`<div class="card"><div class="row">
@@ -441,6 +456,13 @@ async function saveMax(){const v=document.getElementById('ad-max').value;try{awa
 async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
   try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
 async function rmUser(u){try{await api('/api/admin/preapprove_remove',{method:'POST',body:JSON.stringify({username:u})});toast('Убран');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+const BC_TEMPLATES=[
+  {label:'🆕 Обновление',text:'🆕 Вышло обновление бота. Открой /app заново (смахни мини-апп и открой снова), чтобы увидеть новое.'},
+  {label:'✅ Регистрация',text:'✅ Открылась регистрация на потоки — заходи в бот (/app) и записывайся, пока есть места.'},
+  {label:'🛠 Тех.работы',text:'🛠 Плановые тех. работы. Бот может быть недоступен несколько минут — скоро всё вернётся.'},
+  {label:'⚠️ Проверьте',text:'⚠️ Проверьте своё расписание в /app — возможны изменения потоков.'},
+];
+function fillBC(i){document.getElementById('ad-bc').value=BC_TEMPLATES[i].text;}
 async function sendBroadcast(){const t=document.getElementById('ad-bc').value.trim();if(!t)return toast('Введи текст');
   if(!(await confirmAsync('Отправить сообщение всем пользователям?')))return;
   try{const r=await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify({text:t})});toast('Отправлено: '+r.sent);document.getElementById('ad-bc').value='';}catch(e){toast('Ошибка: '+e.message);}}
