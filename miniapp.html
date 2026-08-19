@@ -228,7 +228,9 @@ async function toggleSubj(i){
   cachedGet('/api/streams?'+qs,(data,fc,err)=>{
     if(err)return box.innerHTML=`<div class="muted">Ошибка: ${esc(err.message)}</div>`;
     box.dataset.loaded='1';box._streams=data.streams;
-    if(!data.streams.length)return box.innerHTML='<div class="muted" style="padding:8px 0">Потоки ещё не открыты.</div>';
+    if(!data.streams.length)return box.innerHTML=`<div style="padding:8px 0">
+      <div class="muted">Потоки ещё не открыты.</div>
+      <button class="act primary" style="margin-top:8px" onclick='watchSubject(${i})'>🔔 Уведомить, когда появятся потоки</button></div>`;
     box.innerHTML=`<div class="scroll"><table><tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
       ${data.streams.map((st,j)=>{const cur=st.id===s.current_stream_id;const conf=st.conflict&&!cur;const rc=cur?'row-cur':(conf?'row-conf':'');
         return `<tr class="${rc}"><td><b>${esc(st.code)}</b>${cur?' <span class="pill">текущий</span>':(conf?' <span class="badge b-red">конфликт</span>':'')}</td><td>${esc(st.teacher||'—')}</td>
@@ -262,6 +264,10 @@ async function unselectReg(i){const s=SUBJECTS[i];
 async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю цель…');
   try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
     store.clearApi();toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
+  }catch(e){toast('Ошибка: '+e.message);}}
+async function watchSubject(i){const s=SUBJECTS[i];toast('Ставлю слежку за предметом…');
+  try{await api('/api/targets',{method:'POST',body:JSON.stringify({kind:'subject',name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id})});
+    store.clearApi();toast('🔔 Уведомлю, как появится любой поток');
   }catch(e){toast('Ошибка: '+e.message);}}
 
 // ---------- MY ----------
@@ -411,16 +417,16 @@ function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
   const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
   const {targets,status,prefix}=data;
   if(!targets.length)return box.innerHTML='<div class="empty">Целей нет.<br>Добавь на вкладке «Предметы».</div>';
-  box.innerHTML=targets.map(t=>`<div class="card">
+  box.innerHTML=targets.map(t=>{const isSubj=t.kind==='subject';return `<div class="card">
     <div class="row"><div><div class="subj-name">${esc(t.name||t.stream_code)}</div>
-      <div class="muted">Поток ${esc(t.stream_code||t.stream_id||'—')} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
+      <div class="muted">${isSubj?'🔔 любой поток предмета':('Поток '+esc(t.stream_code||t.stream_id||'—'))} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
       <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
     <div class="row" style="margin-top:10px"><span class="muted">Статус: ${esc(status[(prefix||'')+t.id]||'—')}</span>
       <div class="acts" style="margin:0">
-        <button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
-        <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>
+        ${isSubj?'':`<button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
+        <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>`}
         ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
-  </div>`).join('');
+  </div>`;}).join('');
 });}
 async function toggleTarget(id,on){try{await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});store.clearApi();toast(on?'Включено':'Выключено');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
 async function setMode(id,auto){try{await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});store.clearApi();toast(auto?'Режим: авто':'Режим: уведомление');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}

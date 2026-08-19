@@ -1150,6 +1150,18 @@ def process_target(auth, tg_id, t):
     tid = t.get("id")
     k = stkey(tg_id, tid)
     streams = fetch_streams(auth, t, fresh=True)
+
+    # цель на ПРЕДМЕТ: уведомить, как только появится ЛЮБОЙ поток
+    if t.get("kind") == "subject":
+        if streams:
+            STATE["target_status"][k] = f"потоки появились: {len(streams)}"
+            notify_user(tg_id, f"🔔 У предмета «{t.get('name')}» появились потоки "
+                               f"({len(streams)})! Открой /app, чтобы выбрать и записаться.")
+            set_target_field(tg_id, tid, enabled=False)
+        else:
+            STATE["target_status"][k] = "потоков ещё нет"
+        return
+
     s = pick_stream(streams, t)
     if s is None:
         STATE["target_status"][k] = "поток не открыт"
@@ -1630,8 +1642,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if u.path == "/api/targets":
                 tid = uuid.uuid4().hex[:8]
-                target = {"id": tid, "match": "id", "enabled": True,
-                          "auto_register": bool(body.get("auto_register", True))}
+                kind = body.get("kind", "stream")
+                target = {"id": tid, "kind": kind, "enabled": True,
+                          "match": "subject" if kind == "subject" else "id",
+                          "auto_register": (kind == "stream"
+                                            and bool(body.get("auto_register", True)))}
                 for key in ("name", "curriculum_id", "icsid", "subject_id", "study_years_id",
                             "period", "current_stream_id", "stream_id", "stream_code"):
                     target[key] = body.get(key)
