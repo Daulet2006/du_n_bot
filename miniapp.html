@@ -63,6 +63,23 @@
   .sess .t{font-variant-numeric:tabular-nums;color:var(--link);font-weight:600;flex:none;width:96px}
   .modes{display:flex;gap:8px;margin-bottom:12px}
   .modes button{flex:1}
+  /* календарь-сетка */
+  .cal-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px;background:var(--sec)}
+  .cal{display:flex;min-width:840px}
+  .cal-times{flex:0 0 46px}
+  .cal-corner{height:32px;border-bottom:1px solid var(--line)}
+  .cal-hh{position:relative;font-size:10px;color:var(--hint)}
+  .cal-hh span{position:absolute;top:-6px;right:6px;background:var(--sec);padding:0 2px}
+  .cal-day{flex:1 1 0;min-width:112px;border-left:1px solid var(--line)}
+  .cal-dh{height:32px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+    border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--sec);z-index:2}
+  .cal-dh.today{color:var(--btn)}
+  .cal-col{position:relative}
+  .cal-ev{position:absolute;left:3px;right:3px;border-radius:7px;padding:3px 6px;overflow:hidden;
+    font-size:10px;line-height:1.2;border-left:3px solid;box-sizing:border-box;cursor:default}
+  .cal-ev .et{font-weight:700;opacity:.9}
+  .cal-ev .en{font-weight:600;margin-top:1px}
+  .cal-ev .er{opacity:.7;margin-top:1px}
   input,textarea{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:6px}
   label.f{display:block;margin-bottom:10px;font-size:13px;color:var(--hint)}
   .big{width:100%;padding:13px;border:none;border-radius:12px;background:var(--btn);color:var(--btn-text);font-weight:700;font-size:15px;cursor:pointer;margin-top:6px}
@@ -246,20 +263,54 @@ async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавл�
   }catch(e){toast('Ошибка: '+e.message);}}
 
 // ---------- MY ----------
-function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
-  const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
-  const items=data.items,reg=items.filter(x=>x.registered);
-  const byDay={};reg.forEach(x=>x.slots.forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code});}));
+function colorFor(name){let h=0;for(let i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return h;}
+const mmv=t=>{if(!t)return null;const p=t.trim().split(':');return p.length<2?null:parseInt(p[0])*60+parseInt(p[1]);};
+const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+function slotsOf(reg){const evs=[];reg.forEach(x=>(x.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();
+  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({day,s,e,name:x.name,code:x.code,room:sl.room});}));return evs;}
+function renderCalendar(reg){
+  const evs=slotsOf(reg);
+  if(!evs.length)return '<div class="empty">Расписание пустое.</div>';
+  let minS=Math.min(8*60,...evs.map(e=>e.s)),maxE=Math.max(20*60,...evs.map(e=>e.e));
+  minS=Math.floor(minS/60)*60; maxE=Math.ceil(maxE/60)*60;
+  const PX=0.9,HOURPX=60*PX,H=(maxE-minS)*PX;
+  const idx={MONDAY:0,TUESDAY:1,WEDNESDAY:2,THURSDAY:3,FRIDAY:4,SATURDAY:5,SUNDAY:6};
+  const todayIdx=(new Date().getDay()+6)%7;
+  let gutter='<div class="cal-corner"></div>';
+  for(let m=minS;m<maxE;m+=60)gutter+=`<div class="cal-hh" style="height:${HOURPX}px"><span>${fmtM(m)}</span></div>`;
+  let days='';
+  DAYS.forEach(([code,ru],di)=>{
+    const de=evs.filter(e=>idx[e.day]===di);
+    const evhtml=de.map(ev=>{const h=colorFor(ev.name),top=(ev.s-minS)*PX,hh=Math.max((ev.e-ev.s)*PX,26);
+      return `<div class="cal-ev" style="top:${top}px;height:${hh}px;background:hsla(${h},70%,55%,.16);border-left-color:hsl(${h},70%,52%)">
+        <div class="et">${fmtM(ev.s)} – ${fmtM(ev.e)}</div><div class="en">${esc(ev.name)}</div>${ev.room?`<div class="er">ауд. ${esc(ev.room)}</div>`:''}</div>`;}).join('');
+    days+=`<div class="cal-day"><div class="cal-dh${di===todayIdx?' today':''}">${ru}</div>
+      <div class="cal-col" style="height:${H}px;background-image:repeating-linear-gradient(var(--line) 0 1px, transparent 1px ${HOURPX}px)">${evhtml}</div></div>`;
+  });
+  return `<div class="cal-wrap"><div class="cal"><div class="cal-times">${gutter}</div>${days}</div></div>`;
+}
+function renderDayList(reg){
+  const byDay={};reg.forEach(x=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,name:x.name,code:x.code});}));
   let grid='';
   DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
     if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.time)}</div>
       <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div><div class="muted">ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
-  const notReg=items.filter(x=>!x.registered);
+  return grid||'<div class="empty">Расписание пустое.</div>';
+}
+let MY_VIEW='cal';
+function setMyView(v){MY_VIEW=v;loadMy();}
+function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
+  const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
+  const items=data.items,reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
   box.innerHTML=`<div class="card"><div class="subj-name">📋 Мои записи (${reg.length})</div>
     <div class="scroll"><table><tr><th>Предмет</th><th>Поток</th><th>Преподаватель</th></tr>
     ${reg.map(x=>`<tr><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
     ${notReg.length?`<div class="muted" style="margin-top:8px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}</div>
-    <div class="subj-name" style="margin:4px 2px 8px">🗓 Расписание по дням</div>${grid||'<div class="empty">Расписание пустое.</div>'}`;
+    <div class="modes">
+      <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Календарь</button>
+      <button class="act ${MY_VIEW==='list'?'primary':'ghost'}" onclick="setMyView('list')">📄 По дням</button></div>
+    <div id="my-sched"></div>`;
+  document.getElementById('my-sched').innerHTML=MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
 });}
 
 // ---------- PLAN ----------
