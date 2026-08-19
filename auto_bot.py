@@ -760,6 +760,125 @@ def api_streams(q):
     return out
 
 
+def api_my():
+    """Мои текущие регистрации + слоты расписания (для сетки)."""
+    out = []
+    for s in all_subjects():
+        item = {"name": s["name"], "code": s.get("current_stream_code"),
+                "stream_id": s.get("current_stream_id"), "teacher": "",
+                "slots": [], "registered": bool(s.get("current_stream_id"))}
+        if s.get("current_stream_id"):
+            cur = next((x for x in fetch_streams(s)
+                        if x.get("id") == s["current_stream_id"]), None)
+            if cur:
+                item["teacher"] = teacher_name(cur)
+                item["slots"] = [{"day": day, "time": tt, "room": room}
+                                 for (day, tt, room, _b) in schedule_slots(cur)]
+        out.append(item)
+    return out
+
+
+def _slot_minutes(slots):
+    out = []
+    for (day, tt, _room, _bld) in slots:
+        try:
+            a, b = tt.split("-")
+            out.append((day.upper(), int(a[:2]) * 60 + int(a[3:5]),
+                        int(b[:2]) * 60 + int(b[3:5])))
+        except Exception:
+            pass
+    return out
+
+
+def _conflict(a, b):
+    for (d1, s1, e1) in a:
+        for (d2, s2, e2) in b:
+            if d1 == d2 and s1 < e2 and s2 < e1:
+                return True
+    return False
+
+
+WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
+
+
+def api_plan(profile):
+    """Эвристический подбор расписания: по одному потоку на предмет, без
+    пересечений, под профиль. profile: 'work' (максимум суббота, будни —
+    единым утренним/вечерним блоком) или 'study' (плотно, минимум дней).
+    Возвращает предложение — регистрация остаётся ручной (необратимо)."""
+    cand_lists = []
+    for s in all_subjects():
+        cands = []
+        for x in fetch_streams(s):
+            _st, _cap, free = stream_seats(x)
+            is_cur = x.get("id") == s.get("current_stream_id")
+            if free > 0 or is_cur:
+                cands.append({
+                    "subject": s["name"], "code": x.get("code"),
+                    "stream_id": x.get("id"), "current": is_cur, "free": free,
+                    "m": _slot_minutes(schedule_slots(x)),
+                })
+        if cands:
+            cand_lists.append(cands)
+
+    order = sorted(cand_lists, key=len)
+    best = {"score": None}
+    nodes = [0]
+    CAP = 200000  # ponytail: жёсткий предел перебора, дальше отдаём лучшее найденное
+
+    def score(chosen):
+        placed = [c for c in chosen if c]
+        unplaced = len(chosen) - len(placed)
+        days = {}
+        for c in placed:
+            for (d, s, e) in c["m"]:
+                days.setdefault(d, []).append((s, e))
+        sc = -1000 * unplaced
+        used = set(days)
+        if profile == "work":
+            wd = used & WEEKDAYS
+            sc -= 100 * len(wd)
+            morning = all(e <= 13 * 60 for d in wd for (s, e) in days[d])
+            evening = all(s >= 16 * 60 for d in wd for (s, e) in days[d])
+            if wd and not (morning or evening):
+                sc -= 50
+        else:
+            sc -= 100 * len(used)
+        return sc, unplaced, sorted(used)
+
+    def bt(i, chosen, occupied):
+        nodes[0] += 1
+        if nodes[0] > CAP:
+            return
+        if i == len(order):
+            m = score(chosen)
+            if best["score"] is None or m[0] > best["score"]:
+                best.update(score=m[0], chosen=list(chosen), meta=m)
+            return
+        for cand in order[i]:
+            if not _conflict(cand["m"], occupied):
+                bt(i + 1, chosen + [cand], occupied + cand["m"])
+        bt(i + 1, chosen + [None], occupied)  # пропустить предмет
+
+    bt(0, [], [])
+
+    def fmt(m):
+        return sorted(f"{d} {s // 60:02d}:{s % 60:02d}-{e // 60:02d}:{e % 60:02d}"
+                      for (d, s, e) in m)
+
+    assignment = []
+    for cand in best.get("chosen", []):
+        if cand:
+            assignment.append({"subject": cand["subject"], "code": cand["code"],
+                               "stream_id": cand["stream_id"], "current": cand["current"],
+                               "free": cand["free"], "slots": fmt(cand["m"])})
+        else:
+            assignment.append({"unplaced": True})
+    _sc, unplaced, days = best.get("meta", (0, 0, []))
+    return {"profile": profile, "assignment": assignment, "days": days,
+            "unplaced": unplaced, "capped": nodes[0] > CAP}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -806,6 +925,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"subjects": all_subjects()})
                 if u.path == "/api/streams":
                     return self._send(200, {"streams": api_streams(q)})
+                if u.path == "/api/my":
+                    return self._send(200, {"items": api_my()})
+                if u.path == "/api/plan":
+                    return self._send(200, api_plan(q.get("profile", ["study"])[0]))
                 if u.path == "/api/targets":
                     return self._send(200, {"targets": load_targets(),
                                             "status": STATE["target_status"]})
