@@ -22,7 +22,10 @@ deploy:
     - main
   before_script:
     - apk add --no-cache openssh-client rsync
-    - chmod 600 "$SSH_PRIVATE_KEY"
+    # Нормализуем ключ: убираем CR (Windows) и гарантируем перевод строки в конце
+    - tr -d '\r' < "$SSH_PRIVATE_KEY" > key.pem
+    - sed -i -e '$a\' key.pem
+    - chmod 600 key.pem
   script:
     # .env для сервера собираем из CI-переменных (в репозиторий он не попадает).
     # Остальные TARGET_* берутся из значений по умолчанию в auto_bot.py.
@@ -34,7 +37,7 @@ deploy:
       TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID
       CHECK_INTERVAL=10
       EOF
-    - export SSH_CMD="ssh -i $SSH_PRIVATE_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    - export SSH_CMD="ssh -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
     # Заливаем в домашнюю папку сервера (без sudo для rsync)
     - rsync -az -e "$SSH_CMD" auto_bot.py Dockerfile docker-compose.yml deploy.sh .env "$SERVER_USER@$SERVER_IP:narxoz-bot/"
     # На сервере: проверит/поставит Docker и поднимет бота
