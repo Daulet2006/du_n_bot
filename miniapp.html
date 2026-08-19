@@ -132,13 +132,17 @@ function screenRequest(){
   document.getElementById('hdr').hidden=true;
   document.getElementById('app').innerHTML=`<div class="center" style="text-align:left">
     <div style="text-align:center;font-size:40px">🔐</div>
-    <h2 style="text-align:center">Запрос доступа</h2>
-    <p class="muted" style="text-align:center">Введи свой логин и пароль Narxoz (du.narxoz.kz). Пароль хранится в зашифрованном виде. Доступ активирует владелец.</p>
+    <h2 style="text-align:center">Вход в бота</h2>
+    <p class="muted">Чтобы бот показывал <b>твоё</b> расписание и записывал на потоки, войди своим аккаунтом <b>du.narxoz.kz</b> — тем же логином и паролём, что на сайте.</p>
     <div class="card">
-      <label class="f">Имя (как показывать)<input id="rq-name" value="${esc(ME.name||'')}"></label>
-      <label class="f">Логин Narxoz<input id="rq-login" placeholder="ivan.petrov@narxoz.kz" autocapitalize="off"></label>
-      <label class="f">Пароль Narxoz<input id="rq-pass" type="password"></label>
-      <button class="big" id="rq-btn" onclick="submitRequest()">Отправить заявку</button>
+      <label class="f">Как тебя показывать (имя)
+        <input id="rq-name" value="${esc(ME.name||'')}" placeholder="Иван"></label>
+      <label class="f">Логин Narxoz — это твоя <b>почта</b>
+        <input id="rq-login" placeholder="например: ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
+      <label class="f">Пароль Narxoz
+        <input id="rq-pass" type="password" placeholder="пароль от сайта du.narxoz.kz"></label>
+      <button class="big" id="rq-btn" onclick="submitRequest()">Отправить заявку на доступ</button>
+      <p class="muted" style="margin-top:10px">🔒 Пароль хранится зашифрованным и виден только боту. Доступ вручную подтверждает владелец — тебе придёт уведомление.</p>
     </div></div>`;
 }
 async function submitRequest(){
@@ -235,28 +239,60 @@ function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
 });}
 
 // ---------- PLAN ----------
-let PLAN_PROFILE='study';
-function planView(){document.getElementById('view-plan').innerHTML=`
-  <div class="muted" style="margin-bottom:8px">Подбор расписания — <b>подсказка</b>, регистрация вручную во «Предметы».</div>
-  <div class="modes"><button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">📚 Для учёбы</button>
-  <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">💼 Для работы</button></div>
-  <div id="plan-out"></div>`;loadPlan();}
+let PLAN_PROFILE='study', PLAN_WHEN='morning', PLAN_DATA=null;
+function planView(){
+  document.getElementById('view-plan').innerHTML=`
+  <div class="muted" style="margin-bottom:8px">Оптимальное расписание из <b>всех</b> потоков. Где есть места — можно записаться, где полно — поставить слежку.</div>
+  <div class="modes">
+    <button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">📚 Учёба (сжато)</button>
+    <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">💼 Работа</button></div>
+  ${PLAN_PROFILE==='work'?`<div class="modes">
+    <button class="act ${PLAN_WHEN==='morning'?'primary':'ghost'}" onclick="setWhen('morning')">🌅 Будни утром</button>
+    <button class="act ${PLAN_WHEN==='evening'?'primary':'ghost'}" onclick="setWhen('evening')">🌆 Будни вечером</button></div>`:''}
+  <div id="plan-out"></div>`;
+  loadPlan();
+}
 function setProfile(p){PLAN_PROFILE=p;planView();}
+function setWhen(w){PLAN_WHEN=w;planView();}
+const placedList=()=>PLAN_DATA.assignment.filter(a=>!a.unplaced);
 function loadPlan(){const out=document.getElementById('plan-out');
-  cachedGet('/api/plan?profile='+PLAN_PROFILE,(data,fc,err)=>{
+  const q='/api/plan?profile='+PLAN_PROFILE+(PLAN_PROFILE==='work'?'&when='+PLAN_WHEN:'');
+  cachedGet(q,(data,fc,err)=>{
     if(err)return out.innerHTML=errBox(err);
-    const placed=data.assignment.filter(a=>!a.unplaced);
-    let html=`<div class="card"><div class="row"><div class="subj-name">${data.profile==='work'?'💼 Для работы':'📚 Для учёбы'}</div>
-      <span class="pill">дней: ${data.days.map(dayRu).join(', ')||'—'}</span></div>
-      ${data.unplaced?`<div class="muted" style="margin-top:6px">Не вписалось (нет мест/конфликт): ${data.unplaced}</div>`:''}
+    PLAN_DATA=data;
+    const placed=placedList(),unpl=data.assignment.filter(a=>a.unplaced);
+    let html=`<div class="card"><div class="row">
+      <div class="subj-name">${PLAN_PROFILE==='work'?('💼 Работа · будни '+(PLAN_WHEN==='evening'?'вечер':'утро')):'📚 Учёба (сжато)'}</div>
+      <span class="pill">${data.days.length} дн · ${data.days_off} выходных</span></div>
+      <div class="muted" style="margin-top:4px">Учебные дни: ${data.days.map(dayRu).join(', ')||'—'}</div>
       ${data.capped?'<div class="muted">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
-    const byDay={};placed.forEach(a=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,name:a.subject,code:a.code,cur:a.current});}));
-    DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.t.localeCompare(b.t));
-      if(ss.length)html+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess"><div class="t">${esc(s.t)}</div>
-        <div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span>${s.cur?'<span class="pill">уже записан</span>':''}</div></div>`).join('')}</div>`;});
+    const byDay={};placed.forEach((a,idx)=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,a,idx});}));
+    DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((x,y)=>x.t.localeCompare(y.t));
+      if(ss.length)html+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(({t,a,idx})=>`
+        <div class="sess"><div class="t">${esc(t)}</div><div style="flex:1">
+          <div><b>${esc(a.subject)}</b> <span class="muted">${esc(a.code||'')}</span>
+            ${a.current?'<span class="pill">записан</span>':(a.free>0?`<span class="badge b-green">своб ${a.free}</span>`:'<span class="badge b-red">полно</span>')}</div>
+          <div class="acts">${planActions(idx,a)}</div></div></div>`).join('')}</div>`;});
+    if(unpl.length)html+=`<div class="card"><div class="muted">Не удалось вписать без конфликта: ${unpl.map(a=>esc(a.subject)).join(', ')}</div></div>`;
     out.innerHTML=html;
   });
 }
+function planActions(idx,a){
+  if(a.current) return '<span class="muted" style="font-size:12px">уже на этом потоке</span>';
+  if(a.free>0) return `<button class="act primary" onclick='planReg(${idx})'>Записаться</button>
+    <button class="act ghost" onclick='planWatch(${idx},true)'>Авто-слежка</button>`;
+  return `<button class="act ghost" onclick='planWatch(${idx},true)'>Авто-слежка</button>
+    <button class="act ghost" onclick='planWatch(${idx},false)'>Уведомлять</button>`;
+}
+async function planReg(idx){const a=placedList()[idx];
+  if(!(await confirmAsync(`Снять с текущего потока и записать на ${a.code}?`)))return;toast('Регистрирую…');
+  try{const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:a.icsid,curriculum_id:a.curriculum_id,stream_id:a.stream_id,old_stream_id:a.current_stream_id,label:a.code})});
+    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));store.clearApi();if(r.ok)loadPlan();
+  }catch(e){toast('Ошибка: '+e.message);}}
+async function planWatch(idx,auto){const a=placedList()[idx];toast('Добавляю слежку…');
+  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:a.subject,curriculum_id:a.curriculum_id,icsid:a.icsid,subject_id:a.subject_id,study_years_id:a.study_years_id,period:a.period,current_stream_id:a.current_stream_id,stream_id:a.stream_id,stream_code:a.code,auto_register:auto})});
+    store.clearApi();toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
+  }catch(e){toast('Ошибка: '+e.message);}}
 
 // ---------- TARGETS ----------
 function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{

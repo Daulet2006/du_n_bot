@@ -622,6 +622,35 @@ def tg_api(method, **params):
     return json.loads(body)
 
 
+def tg_post(method, payload):
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("tg_post %s: %s", method, e)
+
+
+def set_bot_commands():
+    """Регистрирует меню команд в самом боте (кнопка Menu / '/')."""
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    common = [
+        {"command": "app", "description": "Открыть панель: расписание, потоки, планировщик"},
+        {"command": "status", "description": "Мой статус и слежки"},
+        {"command": "help", "description": "Помощь"},
+    ]
+    tg_post("setMyCommands", {"commands": common})
+    if OWNER_ID:
+        owner = common + [
+            {"command": "users", "description": "Список пользователей"},
+            {"command": "pending", "description": "Заявки на доступ"},
+            {"command": "broadcast", "description": "Рассылка всем"},
+            {"command": "setmax", "description": "Лимит пользователей"},
+        ]
+        tg_post("setMyCommands",
+                {"commands": owner, "scope": {"type": "chat", "chat_id": int(OWNER_ID)}})
+
+
 def tg_answer_callback(cid, text=""):
     try:
         tg_api("answerCallbackQuery", callback_query_id=cid, text=text)
@@ -749,6 +778,26 @@ def stats_text():
     ])
 
 
+def user_status_text(tg_id, status):
+    """Короткий статус для обычного юзера (без сети)."""
+    if status != "approved":
+        return {
+            "pending": "⏳ Заявка на рассмотрении — жди одобрения владельца.",
+            "blocked": "⛔ Доступ заблокирован.",
+            "none": "Нет доступа. Открой /app и отправь заявку (логин+пароль Narxoz).",
+        }.get(status, "—")
+    ts = load_targets(tg_id)
+    if not ts:
+        return "✅ Доступ есть. Слежек пока нет — добавь во вкладке «Предметы» (/app)."
+    lines = ["✅ Твои слежки:"]
+    for t in ts:
+        mark = "🟢" if t.get("enabled") else "⚪️"
+        mode = "авто" if t.get("auto_register") else "уведомл."
+        st = STATE["target_status"].get(stkey(tg_id, t.get("id")), "—")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+    return "\n".join(lines)
+
+
 def poll_commands():
     if not TELEGRAM_BOT_TOKEN:
         return
@@ -790,11 +839,23 @@ def _handle_update(upd):
     arg = text.split(" ", 1)[1].strip() if " " in text else ""
 
     if cmd in ("start", "app"):
+        if cmd == "start":
+            notify_user(sender, "👋 Привет! Это бот записи на потоки Narxoz.\n"
+                                "Открой панель кнопкой ниже. /help — команды.")
         send_app_button(sender)
         return
     if not is_owner(sender):
-        notify_user(sender, "Открой мини-апп кнопкой ниже и запроси доступ.")
-        send_app_button(sender)
+        rec = user_get(sender)
+        status = rec["status"] if rec else "none"
+        if cmd == "status":
+            notify_user(sender, user_status_text(sender, status))
+        elif cmd == "help":
+            notify_user(sender, "Команды:\n/app — открыть панель (расписание, потоки, планировщик)\n"
+                                "/status — мой статус и слежки\n/help — помощь\n\n"
+                                + ("Доступ активен ✅" if status == "approved"
+                                   else "Открой /app и отправь заявку на доступ."))
+        else:
+            send_app_button(sender)
         return
 
     # ---- команды владельца ----
@@ -1133,36 +1194,61 @@ def _conflict(a, b):
 WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
 
 
-def _cand_pref(c, profile):
+WEEKEND = {"SATURDAY", "SUNDAY"}
+
+
+def _cand_pref(c, profile, when):
+    """Меньше = лучше. Порядок кандидатов, чтобы первое решение уже было хорошим."""
     days = set(d for (d, _s, _e) in c["m"])
+    first = min((s for (_d, s, _e) in c["m"]), default=0)
     if profile == "work":
-        if days and days <= {"SATURDAY"}:
-            return 0
-        morning = all(e <= 13 * 60 for (d, _s, e) in c["m"] if d in WEEKDAYS)
-        return 1 if morning else 2
-    return len(days)
+        if days and days <= WEEKEND:
+            return (0, first)
+        wd = [(s, e) for (d, s, e) in c["m"] if d in WEEKDAYS]
+        good = (all(s >= 16 * 60 for (s, _e) in wd) if when == "evening"
+                else all(e <= 13 * 60 for (_s, e) in wd))
+        return (1 if good else 2, len(days))
+    return (len(days), first)   # study: меньше дней, затем раньше
 
 
-def api_plan(auth, profile):
+def _gaps(days):
+    """Суммарные «окна» внутри дней (для компактности)."""
+    total = 0
+    for iv in days.values():
+        iv = sorted(iv)
+        total += (iv[-1][1] - iv[0][0]) - sum(e - s for (s, e) in iv)
+    return total
+
+
+def api_plan(auth, profile, when="morning"):
+    """Подбор расписания по ВСЕМ потокам (не только свободным).
+    study — минимум учебных дней (максимум выходных) + компактно;
+    work — максимум суббота/воскресенье, будни только утром/вечером (по выбору).
+    Возвращает предложение с параметрами предмета (можно записаться/следить)."""
+    MAXC = 8
     cand_lists = []
     for s, streams in fetch_all_streams(auth, all_subjects(auth)):
+        sp = {"name": s["name"], "curriculum_id": s["curriculum_id"], "icsid": s["icsid"],
+              "subject_id": s["subject_id"], "study_years_id": s["study_years_id"],
+              "period": s["period"], "current_stream_id": s.get("current_stream_id")}
         cands = []
         for x in streams:
+            m = _slot_minutes(schedule_slots(x))
+            if not m:
+                continue
             _st, _cap, free = stream_seats(x)
-            is_cur = x.get("id") == s.get("current_stream_id")
-            if free > 0 or is_cur:
-                cands.append({"subject": s["name"], "code": x.get("code"),
-                              "stream_id": x.get("id"), "current": is_cur, "free": free,
-                              "m": _slot_minutes(schedule_slots(x))})
+            cands.append({"subject": s["name"], "sp": sp, "code": x.get("code"),
+                          "stream_id": x.get("id"), "free": free,
+                          "current": x.get("id") == s.get("current_stream_id"), "m": m})
         if cands:
-            cands.sort(key=lambda c: _cand_pref(c, profile))
-            cand_lists.append(cands)
+            cands.sort(key=lambda c: _cand_pref(c, profile, when))
+            cand_lists.append(cands[:MAXC])
 
     order = sorted(cand_lists, key=len)
     best = {"score": None}
     nodes = [0]
-    CAP = 20000
-    deadline = time.time() + 2.0
+    CAP = 40000
+    deadline = time.time() + 2.5
 
     def score(chosen):
         placed = [c for c in chosen if c]
@@ -1171,17 +1257,19 @@ def api_plan(auth, profile):
         for c in placed:
             for (d, s, e) in c["m"]:
                 days.setdefault(d, []).append((s, e))
-        sc = -1000 * unplaced
         used = set(days)
+        sc = -100000 * unplaced
         if profile == "work":
             wd = used & WEEKDAYS
-            sc -= 100 * len(wd)
-            morning = all(e <= 13 * 60 for d in wd for (s, e) in days[d])
-            evening = all(s >= 16 * 60 for d in wd for (s, e) in days[d])
-            if wd and not (morning or evening):
-                sc -= 50
+            sc -= 3000 * len(wd)
+            for d in wd:
+                for (s, e) in days[d]:
+                    ok = (s >= 16 * 60) if when == "evening" else (e <= 13 * 60)
+                    if not ok:
+                        sc -= 500
         else:
-            sc -= 100 * len(used)
+            sc -= 3000 * len(used)       # минимум дней -> максимум выходных
+            sc -= _gaps(days) // 15      # затем компактность
         return sc, unplaced, sorted(used)
 
     stopped = [False]
@@ -1208,13 +1296,18 @@ def api_plan(auth, profile):
                       for (d, s, e) in m)
 
     assignment = []
-    for cand in best.get("chosen", []):
-        assignment.append(
-            {"subject": cand["subject"], "code": cand["code"], "stream_id": cand["stream_id"],
-             "current": cand["current"], "free": cand["free"], "slots": fmt(cand["m"])}
-            if cand else {"unplaced": True})
+    for i, cand in enumerate(best.get("chosen", [])):
+        if cand:
+            item = {"subject": cand["subject"], "code": cand["code"],
+                    "stream_id": cand["stream_id"], "current": cand["current"],
+                    "free": cand["free"], "slots": fmt(cand["m"])}
+            item.update(cand["sp"])
+            assignment.append(item)
+        else:
+            assignment.append({"unplaced": True, "subject": order[i][0]["subject"]})
     _sc, unplaced, days = best.get("meta", (0, 0, []))
-    return {"profile": profile, "assignment": assignment, "days": days,
+    return {"profile": profile, "when": when, "assignment": assignment, "days": days,
+            "days_off": max(0, 6 - len([d for d in days if d != "SUNDAY"])),
             "unplaced": unplaced, "capped": stopped[0]}
 
 
@@ -1292,7 +1385,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/my":
                 return self._send(200, {"items": api_my(auth)})
             if u.path == "/api/plan":
-                return self._send(200, api_plan(auth, q.get("profile", ["study"])[0]))
+                return self._send(200, api_plan(auth, q.get("profile", ["study"])[0],
+                                                q.get("when", ["morning"])[0]))
             if u.path == "/api/targets":
                 return self._send(200, {"targets": load_targets(ctx["tg_id"]),
                                         "status": STATE["target_status"],
@@ -1477,6 +1571,7 @@ def main():
     AUTH.login()
     migrate_targets_json()
     seed_default_target()
+    set_bot_commands()
     start_http_server()
 
     notify("🤖 Бот запущен (мультиюзер).\nВладелец: /app /status /users /broadcast /setmax /help")
