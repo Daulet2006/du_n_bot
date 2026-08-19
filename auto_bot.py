@@ -87,8 +87,9 @@ SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
     "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
 )
 
-CHECK_INTERVAL = float(env("CHECK_INTERVAL", "10"))
+CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
+USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между юзерами в цикле
 MAX_USERS_DEFAULT = env("MAX_USERS", "20")
 
 WEBAPP_URL = env("WEBAPP_URL")
@@ -518,7 +519,7 @@ def drop_user_auth(tg_id):
 # TTL-кэш (namespaced по uid)
 # ============================================================
 
-CACHE_TTL = float(env("CACHE_TTL", "30"))
+CACHE_TTL = float(env("CACHE_TTL", "60"))
 _cache = {}
 _cache_lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "8")))
@@ -1485,7 +1486,8 @@ def main():
         check = STATE["checks"]
         try:
             active = 0
-            for uid in monitored_user_ids():
+            uids = monitored_user_ids()
+            for idx, uid in enumerate(uids):
                 auth = get_auth_for(uid)
                 if not auth:
                     continue
@@ -1498,6 +1500,9 @@ def main():
                     log.warning("[user %s] сеть/сервер: %s", uid, str(e)[:120])
                 except Exception as e:
                     log.exception("[user %s] ошибка: %s", uid, e)
+                # щадим Narxoz: пауза между юзерами (не после последнего)
+                if USER_PAUSE and idx < len(uids) - 1:
+                    time.sleep(USER_PAUSE)
             STATE["consec_errors"] = 0
             STATE["last_check_time"] = time.time()
             if active:

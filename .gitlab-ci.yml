@@ -35,7 +35,9 @@ deploy:
       HTTP_PORT=8080
       FERNET_KEY=$FERNET_KEY
       MAX_USERS=${MAX_USERS:-20}
-      CHECK_INTERVAL=10
+      CHECK_INTERVAL=${CHECK_INTERVAL:-20}
+      CACHE_TTL=${CACHE_TTL:-60}
+      USER_PAUSE=${USER_PAUSE:-0.5}
       EOF
     - export SSH_CMD="ssh -i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
     # Заливаем в домашнюю папку сервера
