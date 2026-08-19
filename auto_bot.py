@@ -645,6 +645,7 @@ def set_bot_commands():
         owner = common + [
             {"command": "users", "description": "Список пользователей"},
             {"command": "pending", "description": "Заявки на доступ"},
+            {"command": "add", "description": "Одобрить по @username заранее"},
             {"command": "broadcast", "description": "Рассылка всем"},
             {"command": "setmax", "description": "Лимит пользователей"},
         ]
@@ -737,6 +738,52 @@ def broadcast(text):
     for uid in ids:
         notify_user(uid, "📢 " + text)
     return len(ids)
+
+
+# --- вайтлист по @username (админ добавляет заранее -> авто-одобрение при входе) ---
+
+def preapproved_list():
+    try:
+        return json.loads(setting_get("preapproved", "[]"))
+    except Exception:
+        return []
+
+
+def preapproved_add(u):
+    lst = preapproved_list()
+    if u and u not in lst:
+        lst.append(u)
+        setting_set("preapproved", json.dumps(lst))
+
+
+def preapproved_remove(u):
+    setting_set("preapproved", json.dumps([x for x in preapproved_list() if x != u]))
+
+
+def admin_preapprove(username):
+    u = (username or "").lstrip("@").strip().lower()
+    if not u:
+        return False, "нужен @username"
+    preapproved_add(u)
+    # если такой юзер уже писал боту (pending) — одобряем сразу
+    for rec in users_list():
+        if (rec.get("username") or "").lower() == u and rec["status"] != "approved":
+            ok, msg = admin_approve(rec["tg_id"])
+            if ok:
+                preapproved_remove(u)
+            return ok, f"@{u}: {msg}"
+    return True, f"@{u} в вайтлисте — одобрю автоматически, когда войдёт."
+
+
+def maybe_auto_approve(tg_id, username):
+    """При заявке: если @username в вайтлисте — одобрить и снять из списка."""
+    u = (username or "").lower()
+    if u and u in preapproved_list():
+        ok, _ = admin_approve(tg_id)
+        if ok:
+            preapproved_remove(u)
+        return ok
+    return False
 
 
 def users_text(only_pending=False):
@@ -874,6 +921,12 @@ def _handle_update(upd):
             notify(f"Лимит юзеров: {arg}")
         else:
             notify("Использование: /setmax N")
+    elif cmd == "add":
+        if arg:
+            _ok, m = admin_preapprove(arg)
+            notify(m)
+        else:
+            notify("Использование: /add @username — заранее одобрить по нику")
     elif cmd == "approve":
         ok, m = admin_approve(arg) if arg.isdigit() else (False, "id?")
         notify(f"{arg}: {m}")
@@ -882,6 +935,7 @@ def _handle_update(upd):
         notify(f"{arg}: {m}")
     elif cmd == "help":
         notify("Владелец:\n/app — мини-апп\n/status /stats\n/users /pending\n"
+               "/add @username — одобрить по нику заранее\n"
                "/approve <id> /block <id>\n/broadcast <текст>\n/setmax <N>")
     else:
         notify(f"Неизвестная команда: /{cmd}")
@@ -1441,7 +1495,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "forbidden"})
                 return self._send(200, {"users": users_list(),
                                         "max_users": int(setting_get("max_users", MAX_USERS_DEFAULT)),
-                                        "approved": count_approved()})
+                                        "approved": count_approved(),
+                                        "preapproved": preapproved_list()})
             # --- дальше нужен approved + рабочий auth ---
             if ctx["status"] != "approved":
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
@@ -1493,11 +1548,12 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     return self._send(400, {"error": "bad_credentials"})
                 name = body.get("name") or ctx["user"].get("first_name")
-                rec = user_upsert_request(tg_id, ctx["user"].get("username"), name, nu, enc(np))
+                uname = ctx["user"].get("username")
+                rec = user_upsert_request(tg_id, uname, name, nu, enc(np))
                 drop_user_auth(tg_id)
-                if rec and rec["status"] == "approved":
+                if (rec and rec["status"] == "approved") or maybe_auto_approve(tg_id, uname):
                     return self._send(200, {"ok": True, "status": "approved"})
-                notify_new_request(tg_id, name, ctx["user"].get("username"))
+                notify_new_request(tg_id, name, uname)
                 return self._send(200, {"ok": True, "status": "pending"})
 
             # ---- admin ----
@@ -1520,6 +1576,12 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/admin/broadcast":
                     n = broadcast((body.get("text") or "").strip())
                     return self._send(200, {"ok": True, "sent": n})
+                if u.path == "/api/admin/preapprove":
+                    ok, m = admin_preapprove(body.get("username", ""))
+                    return self._send(200, {"ok": ok, "message": m})
+                if u.path == "/api/admin/preapprove_remove":
+                    preapproved_remove((body.get("username", "")).lstrip("@").strip().lower())
+                    return self._send(200, {"ok": True})
 
             # ---- всё остальное: только approved ----
             if ctx["status"] != "approved":

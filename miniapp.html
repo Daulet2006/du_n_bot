@@ -418,6 +418,12 @@ function loadAdmin(){
       <label class="f">Лимит пользователей<input id="ad-max" type="number" value="${d.max_users}"></label>
       <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
       <div class="muted" style="margin-top:6px">Одобрено: ${d.approved} / ${d.max_users}</div></div>
+    <div class="card"><div class="subj-name">➕ Добавить по @username</div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <input id="ad-user" placeholder="@username" autocapitalize="off" style="flex:1;margin:0">
+        <button class="act primary" onclick="addUser()">Добавить</button></div>
+      ${(d.preapproved||[]).length?`<div class="muted" style="margin-top:8px">В вайтлисте: ${d.preapproved.map(u=>`@${esc(u)} <span onclick='rmUser(${JSON.stringify(u)})' style="cursor:pointer;color:var(--red)">✕</span>`).join(' · ')}</div>`:''}
+      <div class="muted" style="margin-top:6px;font-size:12px">Он получит доступ автоматически, когда войдёт и введёт свой логин/пароль Narxoz.</div></div>
     <div class="card"><div class="subj-name">📢 Рассылка всем</div>
       <textarea id="ad-bc" rows="3" placeholder="Текст обновления…"></textarea>
       <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>
@@ -432,6 +438,9 @@ function loadAdmin(){
   }).catch(e=>box.innerHTML=errBox(e));
 }
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
+async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
+  try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function rmUser(u){try{await api('/api/admin/preapprove_remove',{method:'POST',body:JSON.stringify({username:u})});toast('Убран');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
 async function sendBroadcast(){const t=document.getElementById('ad-bc').value.trim();if(!t)return toast('Введи текст');
   if(!(await confirmAsync('Отправить сообщение всем пользователям?')))return;
   try{const r=await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify({text:t})});toast('Отправлено: '+r.sent);document.getElementById('ad-bc').value='';}catch(e){toast('Ошибка: '+e.message);}}
