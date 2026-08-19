@@ -1086,6 +1086,16 @@ def process_target(auth, tg_id, t):
         return
 
     label = t.get("stream_code") or s.get("code") or t.get("name")
+    # конфликт по времени с другими записями -> зарегистрироваться нельзя
+    conf = conflict_names(_slot_minutes(schedule_slots(s)), user_busy(auth, t.get("subject_id")))
+    if conf:
+        STATE["target_status"][k] = f"место есть, но конфликт: {', '.join(conf)}"
+        if k not in NOTIFIED:
+            NOTIFIED.add(k)
+            notify_user(tg_id, f"🔔 Есть место: {label} (своб.{free}), но КОНФЛИКТ по времени с: "
+                               f"{', '.join(conf)} — записаться нельзя. Освободи это время в /app.")
+        return
+
     if t.get("auto_register"):
         notify_user(tg_id, f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
         ok, message = grab_stream(auth, t["icsid"], t["curriculum_id"], s["id"],
@@ -1142,12 +1152,15 @@ def verify_init_data(init_data):
 def api_streams(auth, q):
     t = {"curriculum_id": q["curriculum_id"][0], "subject_id": q["subject_id"][0],
          "study_years_id": q["study_years_id"][0], "period": q.get("period", ["1"])[0]}
+    busy = user_busy(auth, t["subject_id"])
     out = []
     for s in fetch_streams(auth, t):
         students, capacity, free = stream_seats(s)
+        conf = conflict_names(_slot_minutes(schedule_slots(s)), busy)
         out.append({"id": s.get("id"), "code": s.get("code"), "teacher": teacher_name(s),
                     "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
-                    "students": students, "capacity": capacity, "free": free})
+                    "students": students, "capacity": capacity, "free": free,
+                    "conflict": bool(conf), "conflict_with": conf})
     return out
 
 
@@ -1195,6 +1208,30 @@ def _conflict(a, b):
             if d1 == d2 and s1 < e2 and s2 < e1:
                 return True
     return False
+
+
+def user_busy(auth, exclude_subject_id):
+    """Занятые интервалы юзера (по текущим записям, кроме указанного предмета).
+    -> [(day, start, end, subject_name), ...]. Данные из кэша — дёшево."""
+    out = []
+    reg = [s for s in all_subjects(auth)
+           if s.get("current_stream_id") and s["subject_id"] != exclude_subject_id]
+    for s, streams in fetch_all_streams(auth, reg):
+        cur = next((x for x in streams if x.get("id") == s["current_stream_id"]), None)
+        if cur:
+            for (d, st, e) in _slot_minutes(schedule_slots(cur)):
+                out.append((d, st, e, s["name"]))
+    return out
+
+
+def conflict_names(slots_min, busy):
+    """С кем из текущих записей пересекается по времени (имена предметов)."""
+    names = set()
+    for (d1, s1, e1) in slots_min:
+        for (d2, s2, e2, name) in busy:
+            if d1 == d2 and s1 < e2 and s2 < e1:
+                names.add(name)
+    return sorted(names)
 
 
 WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
@@ -1465,6 +1502,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
 
             if u.path == "/api/register":
+                # проверка конфликта ДО снятия с текущего (иначе останемся без потока)
+                if body.get("subject_id"):
+                    ts = {"curriculum_id": body["curriculum_id"], "subject_id": body["subject_id"],
+                          "study_years_id": body.get("study_years_id"),
+                          "period": body.get("period", 1)}
+                    cand = next((x for x in fetch_streams(auth, ts)
+                                 if x.get("id") == body["stream_id"]), None)
+                    conf = conflict_names(_slot_minutes(schedule_slots(cand)) if cand else [],
+                                          user_busy(auth, body["subject_id"]))
+                    if conf:
+                        return self._send(200, {"ok": False, "conflict": True,
+                            "message": "Конфликт по времени с: " + ", ".join(conf)
+                                       + ". Сначала освободи это время."})
                 ok, message = grab_stream(auth, body["icsid"], body["curriculum_id"],
                                           body["stream_id"], body.get("old_stream_id"),
                                           body.get("label") or body["stream_id"])
