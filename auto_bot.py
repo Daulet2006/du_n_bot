@@ -557,7 +557,8 @@ STATE = {
     "tg_offset": 0,
     "target_status": {},   # "tg_id:target_id" -> строка
 }
-NOTIFIED = set()           # "tg_id:target_id"
+NOTIFIED = set()           # "tg_id:target_id" — уже слали «есть место»
+NOTIFIED_CONF = set()      # "tg_id:target_id" — уже слали «место есть, но конфликт»
 
 
 def stkey(tg_id, tid):
@@ -1070,6 +1071,7 @@ def process_target(auth, tg_id, t):
     if s is None:
         STATE["target_status"][k] = "поток не открыт"
         NOTIFIED.discard(k)
+        NOTIFIED_CONF.discard(k)
         return
     students, capacity, free = stream_seats(s)
     STATE["target_status"][k] = f"{students}/{capacity} своб.{free}"
@@ -1083,6 +1085,7 @@ def process_target(auth, tg_id, t):
 
     if free <= 0:
         NOTIFIED.discard(k)
+        NOTIFIED_CONF.discard(k)
         return
 
     label = t.get("stream_code") or s.get("code") or t.get("name")
@@ -1090,11 +1093,13 @@ def process_target(auth, tg_id, t):
     conf = conflict_names(_slot_minutes(schedule_slots(s)), user_busy(auth, t.get("subject_id")))
     if conf:
         STATE["target_status"][k] = f"место есть, но конфликт: {', '.join(conf)}"
-        if k not in NOTIFIED:
-            NOTIFIED.add(k)
+        if k not in NOTIFIED_CONF:
+            NOTIFIED_CONF.add(k)
             notify_user(tg_id, f"🔔 Есть место: {label} (своб.{free}), но КОНФЛИКТ по времени с: "
-                               f"{', '.join(conf)} — записаться нельзя. Освободи это время в /app.")
+                               f"{', '.join(conf)} — записаться нельзя. Освободи это время в /app "
+                               f"(если это для друга — пусть освободит у себя).")
         return
+    NOTIFIED_CONF.discard(k)   # конфликт исчез -> при новом конфликте уведомим снова
 
     if t.get("auto_register"):
         notify_user(tg_id, f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
@@ -1544,6 +1549,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/targets/delete":
                 delete_target(tg_id, body["id"])
                 NOTIFIED.discard(stkey(tg_id, body["id"]))
+                NOTIFIED_CONF.discard(stkey(tg_id, body["id"]))
                 STATE["target_status"].pop(stkey(tg_id, body["id"]), None)
                 return self._send(200, {"ok": True})
         except Exception as e:
