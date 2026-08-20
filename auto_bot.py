@@ -710,6 +710,7 @@ NOTIFIED = set()           # "tg_id:target_id" — уже слали «есть 
 NOTIFIED_CONF = set()      # "tg_id:target_id" — уже слали «место есть, но конфликт»
 STREAM_COUNTS = {}         # (tg_id, subject_id) -> число потоков (для детекта новых)
 NNS_LAST = {}              # tg_id -> ts последнего скана новых потоков
+AUTH_FAIL = {}             # tg_id -> (until_ts, notified) — кулдаун при неверных кредах
 
 
 def stkey(tg_id, tid):
@@ -1966,7 +1967,7 @@ def main():
         check = STATE["checks"]
         try:
             active = 0
-            uids = monitored_user_ids()
+            uids = [u for u in monitored_user_ids() if AUTH_FAIL.get(u, (0, 0))[0] < time.time()]
             for idx, uid in enumerate(uids):
                 auth = get_auth_for(uid)
                 if not auth:
@@ -1977,11 +1978,23 @@ def main():
                         process_target(auth, uid, t)
                     scan_new_streams(auth, uid)   # уведомления о новых потоках по всем предметам
                     active += len(targets)
-                except (urllib.error.URLError, TimeoutError, ConnectionError, ApiError) as e:
-                    log.warning("[user %s] сеть/сервер: %s", uid, str(e)[:120])
+                    AUTH_FAIL.pop(uid, None)       # успех — сбрасываем кулдаун
+                except ApiError as e:
+                    if e.status in (400, 401, 403):
+                        # неверные креды -> кулдаун 15 мин, чтобы не долбить логинами и не палить IP
+                        first = uid not in AUTH_FAIL
+                        AUTH_FAIL[uid] = (time.time() + 900, True)
+                        drop_user_auth(uid)
+                        if first:
+                            notify_user(uid, "⚠️ Не смог войти в Narxoz (логин/пароль устарел?). "
+                                             "Обнови данные: /app → «Вход». Пауза 15 мин.")
+                        log.warning("[user %s] auth fail %s -> кулдаун 15м", uid, e.status)
+                    else:
+                        log.warning("[user %s] сервер: %s", uid, str(e)[:120])
+                except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                    log.warning("[user %s] сеть: %s", uid, str(e)[:120])
                 except Exception as e:
                     log.exception("[user %s] ошибка: %s", uid, e)
-                # щадим Narxoz: пауза между юзерами (не после последнего)
                 if USER_PAUSE and idx < len(uids) - 1:
                     time.sleep(USER_PAUSE)
             STATE["consec_errors"] = 0
