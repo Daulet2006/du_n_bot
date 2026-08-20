@@ -95,13 +95,22 @@
   .pill{display:inline-block;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--line)}
   .empty{color:var(--text-2);text-align:center;padding:44px 16px;font-size:14px}
   /* ===== toast / loaders ===== */
-  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);background:#12151d;color:#fff;
-    padding:12px 18px;border-radius:13px;font-size:13.5px;font-weight:500;opacity:0;transition:.24s;z-index:60;max-width:90%;text-align:center;box-shadow:var(--shadow-lg)}
+  .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%) translateY(-14px);background:#12151d;color:#fff;
+    padding:12px 18px;border-radius:13px;font-size:13.5px;font-weight:500;opacity:0;transition:.24s;z-index:70;max-width:90%;
+    text-align:center;box-shadow:var(--shadow-lg);pointer-events:none}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  .stale{position:fixed;top:64px;right:14px;font-size:11px;color:var(--text-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 11px;opacity:0;transition:.2s;z-index:6;box-shadow:var(--shadow)}
+  .stale{position:fixed;bottom:16px;right:14px;font-size:11px;color:var(--text-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 11px;opacity:0;transition:.2s;z-index:6;box-shadow:var(--shadow);pointer-events:none}
   .stale.show{opacity:1}
+  /* ===== stat tiles + charts ===== */
+  .tiles{display:flex;gap:10px;margin:4px 0 12px}
+  .tile{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 12px 13px;min-width:0}
+  .tile .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-2);font-weight:700}
+  .tile .v{font-size:21px;font-weight:800;margin-top:3px;letter-spacing:-.02em}
+  .meter{height:6px;border-radius:999px;background:var(--line);margin-top:9px;overflow:hidden}
+  .meter i{display:block;height:100%;border-radius:999px;transition:width .4s ease}
+  .chart-cap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-2);margin:4px 0 6px}
   /* ===== schedule list ===== */
   .day-h{font-weight:700;margin:2px 0 8px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-2)}
   .sess{display:flex;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -543,22 +552,51 @@ function loadAdmin(){
   }).catch(e=>box.innerHTML=errBox(e));
 }
 const agoStr=s=>s<60?s+'с':(s<3600?Math.floor(s/60)+'м':Math.floor(s/3600)+'ч');
+const meterColor=p=>p==null?'var(--text-2)':(p<60?'var(--success)':(p<85?'var(--warning)':'var(--danger)'));
+function tile(k,v,pct){return `<div class="tile"><div class="k">${k}</div><div class="v" style="color:${pct==null?'var(--text)':meterColor(pct)}">${v}</div>
+  ${pct==null?'':`<div class="meter"><i style="width:${Math.min(100,pct)}%;background:${meterColor(pct)}"></i></div>`}</div>`;}
 function renderMetrics(m){
   const s=m.server,r=m.requests,V=x=>x==null?'—':x;
-  return `<div style="margin-top:6px">CPU <b>${V(s.cpu_percent)}%</b> · RAM <b>${V(s.mem_percent)}%</b> (${V(s.mem_used_mb)}/${V(s.mem_total_mb)} МБ) · бот ${V(s.proc_rss_mb)} МБ</div>
-    <div class="muted">Load: ${(s.load||[]).join(' ')||'—'} · аптайм ${esc(m.uptime)} · циклов ${m.checks}</div>
-    <div style="margin-top:8px">Запросов: <b>${r.total}</b> · RPS 60с <b>${r.rps60.toFixed(2)}</b> · 10с ${r.rps10.toFixed(2)}</div>
-    <div class="scroll" style="margin-top:6px"><table><tr><th>Эндпоинт</th><th>✓</th><th>✗</th></tr>
-      ${r.by_path.map(p=>`<tr><td>${esc(p[0])}</td><td>${p[1]}</td><td style="color:${p[2]?'var(--red)':'inherit'}">${p[2]}</td></tr>`).join('')||'<tr><td colspan=3 class="muted">нет данных</td></tr>'}</table></div>
-    <div class="day-h" style="margin-top:8px">Юзеры (запросы)</div>
+  return `<div class="tiles">
+      ${tile('CPU', (s.cpu_percent==null?'—':s.cpu_percent+'%'), s.cpu_percent)}
+      ${tile('RAM', (s.mem_percent==null?'—':s.mem_percent+'%'), s.mem_percent)}
+      ${tile('RPS·60с', r.rps60.toFixed(2), null)}
+    </div>
+    <div class="muted">RAM ${V(s.mem_used_mb)}/${V(s.mem_total_mb)} МБ · бот ${V(s.proc_rss_mb)} МБ · Load ${(s.load||[]).join(' ')||'—'} · аптайм ${esc(m.uptime)} · циклов ${m.checks}</div>
+    <div class="muted" style="margin-top:4px">Запросов всего: <b>${r.total}</b> · RPS 10с ${r.rps10.toFixed(2)}</div>
+    <div class="chart-cap" style="margin-top:12px">Запросы по эндпоинтам</div>
+    <canvas id="mchart" style="width:100%;display:block"></canvas>
+    <div class="day-h" style="margin-top:12px">Юзеры (запросы)</div>
     <div class="scroll"><table><tr><th>Кто</th><th>Всего</th><th>✓/✗</th><th>актив.</th></tr>
-      ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td>${u.ok}/${u.err}</td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
-    <div class="day-h" style="margin-top:8px">Последние запросы</div>
+      ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td><span style="color:var(--success)">${u.ok}</span>/<span style="color:${u.err?'var(--danger)':'var(--text-2)'}">${u.err}</span></td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
+    <div class="day-h" style="margin-top:12px">Последние запросы</div>
     <div class="scroll"><table><tr><th>когда</th><th>кто</th><th>запрос</th><th>код·мс</th></tr>
-      ${r.recent.slice(0,20).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--red)':'inherit'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>`;
+      ${r.recent.slice(0,20).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--danger)':'var(--success)'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>`;
+}
+function roundRect(c,x,y,w,h,r){r=Math.max(0,Math.min(r,h/2,w/2));c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();c.fill();}
+function drawEndpointChart(rows){
+  const cv=document.getElementById('mchart'); if(!cv) return;
+  rows=rows.slice(0,8); const dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth||320, rowH=28, pad=6, H=Math.max(rows.length*rowH+pad*2,40);
+  cv.width=W*dpr; cv.height=H*dpr; cv.style.height=H+'px';
+  const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+  if(!rows.length){c.fillStyle='#888';c.font='12px system-ui';c.fillText('нет данных',8,20);return;}
+  const cs=getComputedStyle(document.documentElement), col=n=>cs.getPropertyValue(n).trim();
+  const acc=col('--accent')||'#4f46e5', red=col('--danger')||'#ef4444', txt=col('--text-2')||'#889';
+  const max=Math.max(1,...rows.map(r=>r[1]+r[2])), labelW=Math.min(120,W*0.34), valW=34, bx=labelW, bw=W-labelW-valW;
+  c.font='11px system-ui'; c.textBaseline='middle';
+  rows.forEach((r,i)=>{const y=pad+i*rowH+rowH/2, tot=r[1]+r[2];
+    c.fillStyle=txt; c.textAlign='right'; let lbl=r[0].replace('/api/','')||'/'; if(lbl.length>17)lbl=lbl.slice(0,16)+'…';
+    c.fillText(lbl,labelW-8,y);
+    const okw=bw*(r[1]/max), erw=bw*(r[2]/max);
+    c.fillStyle=acc; roundRect(c,bx,y-8,Math.max(okw,tot?2:0),16,5);
+    if(r[2]){c.fillStyle=red; roundRect(c,bx+okw,y-8,Math.max(erw,2),16,5);}
+    c.fillStyle=txt; c.textAlign='left'; c.fillText(String(tot),bx+bw+6,y);
+  });
 }
 async function refreshMetrics(){const el=document.getElementById('metrics-box');if(!el)return;
-  try{el.innerHTML=renderMetrics(await api('/api/admin/metrics'));}catch(e){el.innerHTML=errBox(e);}}
+  try{const d=await api('/api/admin/metrics');el.innerHTML=renderMetrics(d);requestAnimationFrame(()=>drawEndpointChart(d.requests.by_path));}
+  catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
 async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
   try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
