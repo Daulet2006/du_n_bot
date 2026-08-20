@@ -75,6 +75,19 @@
   .b-red{background:color-mix(in srgb,var(--danger) 13%,transparent);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 34%,transparent)}
   .b-amber{background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
   .b-blue{background:color-mix(in srgb,var(--info) 13%,transparent);color:var(--info);border-color:color-mix(in srgb,var(--info) 34%,transparent)}
+  .b-violet{background:color-mix(in srgb,var(--accent-2) 15%,transparent);color:var(--accent-2);border-color:color-mix(in srgb,var(--accent-2) 36%,transparent)}
+  /* ===== stream cards (список потоков) ===== */
+  .streams{display:flex;flex-direction:column;gap:9px}
+  .streams[hidden]{display:none}
+  .streams:not([hidden]){margin-top:12px}
+  .stream{background:var(--surface-2);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:14px;padding:12px 13px}
+  .stream.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
+  .stream.watch{border-left-color:var(--accent-2);background:color-mix(in srgb,var(--accent-2) 7%,var(--surface-2))}
+  .stream.conf{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--surface-2))}
+  .stream-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .stream-code{font-weight:750;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .stream-meta{color:var(--text-2);font-size:12.5px;margin-top:5px}
+  .stream-meta b{color:var(--text);font-weight:600}
   /* ===== buttons ===== */
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   button.act{border:1px solid transparent;border-radius:var(--r-sm);padding:9px 14px;font-size:13px;font-weight:650;
@@ -148,6 +161,17 @@
   .big{width:100%;padding:15px;border:none;border-radius:var(--r);background:var(--grad);color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin-top:6px;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 34%,transparent);transition:transform .1s,filter .15s}
   .big:active{transform:scale(.99);filter:brightness(.96)}
   .center{max-width:440px;margin:20px auto;padding:0 4px;text-align:center}
+  /* ===== адаптив ===== */
+  @media (min-width:600px){
+    header>.hdr-top,header>.tabs{max-width:600px;margin-left:auto;margin-right:auto}
+    main{max-width:600px;margin:18px auto}
+  }
+  @media (max-width:360px){
+    main{padding:14px 11px}
+    .card{padding:14px}
+    button.act{padding:9px 12px;font-size:12.5px}
+    .brand{font-size:18px}
+  }
 </style>
 </head>
 <body>
@@ -288,43 +312,54 @@ function renderApp(){
 
 // ---------- SUBJECTS ----------
 let SUBJECTS=[];
+let WATCHED=new Set(), WATCHED_SUBJ=new Set();
+async function refreshWatched(){try{const d=await api('/api/targets');WATCHED=new Set();WATCHED_SUBJ=new Set();
+  (d.targets||[]).forEach(t=>{if(!t.enabled)return; if(t.kind==='subject'){if(t.subject_id)WATCHED_SUBJ.add(t.subject_id);}else if(t.stream_id)WATCHED.add(t.stream_id);});}catch(e){}}
 function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
   const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
-  SUBJECTS=data.subjects;
+  SUBJECTS=data.subjects; refreshWatched();
   if(!SUBJECTS.length)return box.innerHTML='<div class="empty">Предметов нет.</div>';
   box.innerHTML=SUBJECTS.map((s,i)=>`<div class="card subj" data-i="${i}">
-    <div class="row" onclick="toggleSubj(${i})"><div><div class="subj-name">${esc(s.name)}</div>
-      <div class="muted">Текущий поток: ${esc(s.current_stream_code||'—')}</div></div><div class="chev">▶</div></div>
+    <div class="row" onclick="toggleSubj(${i})"><div style="min-width:0"><div class="subj-name">${esc(s.name)}</div>
+      <div class="muted" style="margin-top:2px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}</div></div><div class="chev">▶</div></div>
     <div class="streams" id="st-${i}" hidden></div></div>`).join('');
 });}
-async function toggleSubj(i){
-  const card=document.querySelector(`.subj[data-i="${i}"]`),box=document.getElementById('st-'+i);
-  const opening=box.hidden;card.classList.toggle('open',opening);box.hidden=!opening;if(!opening)return;
-  const s=SUBJECTS[i];
+function streamCard(i,j,s,st){
+  const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur, watched=WATCHED.has(st.id)&&!cur&&!conf;
+  const cls=cur?'cur':(conf?'conf':(watched?'watch':''));
+  const tag=cur?'<span class="badge b-blue">текущий</span>':(conf?'<span class="badge b-red">конфликт</span>':(watched?'<span class="badge b-violet">🎯 слежу</span>':''));
+  const acts=cur
+    ? `<span class="badge b-blue">✓ вы записаны</span><button class="act danger" onclick='unselectReg(${i})'>Отменить</button>`
+    : conf
+      ? `<div class="muted" style="font-size:12.5px">⛔ Пересекается с: ${esc((st.conflict_with||[]).join(', '))} — записаться нельзя.</div>`
+      : `${st.free>0?`<button class="act primary" onclick='reg(${i},${j})'>Записаться</button>`:''}
+         <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
+         <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>`;
+  return `<div class="stream ${cls}">
+    <div class="stream-head"><div class="stream-code">${esc(st.code)} ${tag}</div>${seatBadge(st.students,st.capacity,st.free)}</div>
+    <div class="stream-meta">👤 <b>${esc(st.teacher||'—')}</b></div>
+    ${st.slots.map(x=>`<div class="stream-meta">🗓 ${esc(x)}</div>`).join('')}
+    <div class="acts">${acts}</div></div>`;
+}
+function renderStreams(i){
+  const s=SUBJECTS[i], box=document.getElementById('st-'+i);
   const qs=new URLSearchParams({curriculum_id:s.curriculum_id,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period});
   if(!box.dataset.loaded)box.innerHTML='<div class="muted" style="padding:8px 0"><span class="spin"></span> Загружаю потоки…</div>';
   cachedGet('/api/streams?'+qs,(data,fc,err)=>{
     if(err)return box.innerHTML=`<div class="muted">Ошибка: ${esc(err.message)}</div>`;
     box.dataset.loaded='1';box._streams=data.streams;
-    if(!data.streams.length)return box.innerHTML=`<div style="padding:8px 0">
+    if(!data.streams.length)return box.innerHTML=`<div style="padding:6px 0">
       <div class="muted">Потоки ещё не открыты.</div>
-      <button class="act primary" style="margin-top:8px" onclick='watchSubject(${i})'>🔔 Уведомить, когда появятся потоки</button></div>`;
-    box.innerHTML=`<div class="scroll"><table><tr><th>Поток</th><th>Преподаватель</th><th>Расписание</th><th>Места</th></tr>
-      ${data.streams.map((st,j)=>{const cur=st.id===s.current_stream_id;const conf=st.conflict&&!cur;const rc=cur?'row-cur':(conf?'row-conf':'');
-        return `<tr class="${rc}"><td><b>${esc(st.code)}</b>${cur?' <span class="badge b-blue">текущий</span>':(conf?' <span class="badge b-red">конфликт</span>':'')}</td><td>${esc(st.teacher||'—')}</td>
-        <td>${st.slots.map(x=>esc(x)).join('<br>')||'—'}</td><td>${seatBadge(st.students,st.capacity,st.free)}</td></tr>
-        <tr class="${rc}"><td colspan="4"><div class="acts">
-          ${cur
-            ? `<span class="badge b-blue">✓ вы записаны</span><button class="act danger" onclick='unselectReg(${i})'>Отменить запись</button>`
-            : conf
-              ? `<span class="muted" style="font-size:12px">⛔ Пересекается по времени с: ${esc((st.conflict_with||[]).join(', '))}. Записаться нельзя — сначала освободи это время.</span>`
-              : `${st.free>0?`<button class="act primary" onclick='reg(${i},${j})'>Записаться</button>`:''}
-                 <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
-                 <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>`}
-        </div></td></tr>`;}).join('')}
-    </table></div>`;
+      <button class="act primary" style="margin-top:10px;width:100%" onclick='watchSubject(${i})'>🔔 Уведомить, когда появятся потоки</button></div>`;
+    box.innerHTML=data.streams.map((st,j)=>streamCard(i,j,s,st)).join('');
   });
 }
+async function toggleSubj(i){
+  const card=document.querySelector(`.subj[data-i="${i}"]`),box=document.getElementById('st-'+i);
+  const opening=box.hidden;card.classList.toggle('open',opening);box.hidden=!opening;
+  if(opening)renderStreams(i);
+}
+function reopen(i){const box=document.getElementById('st-'+i);if(box){delete box.dataset.loaded;renderStreams(i);}}
 const subjStream=(i,j)=>({s:SUBJECTS[i],st:document.getElementById('st-'+i)._streams[j]});
 function refreshSubjects(){store.clearApi();document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded);loadSubjects();}
 async function reg(i,j){const {s,st}=subjStream(i,j);
@@ -339,13 +374,13 @@ async function unselectReg(i){const s=SUBJECTS[i];
   try{await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:s.icsid})});
     toast('✅ Запись отменена');refreshSubjects();
   }catch(e){toast('Ошибка: '+e.message);}}
-async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю цель…');
+async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю слежку…');
   try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
-    store.clearApi();toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
+    store.clearApi();await refreshWatched();reopen(i);toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
   }catch(e){toast('Ошибка: '+e.message);}}
 async function watchSubject(i){const s=SUBJECTS[i];toast('Ставлю слежку за предметом…');
   try{await api('/api/targets',{method:'POST',body:JSON.stringify({kind:'subject',name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id})});
-    store.clearApi();toast('🔔 Уведомлю, как появится любой поток');
+    store.clearApi();await refreshWatched();toast('🔔 Уведомлю, как появится любой поток');
   }catch(e){toast('Ошибка: '+e.message);}}
 
 // ---------- MY ----------
