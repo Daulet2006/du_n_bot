@@ -13,4 +13,3 @@ browser_profile/
 
 # ssh keys - НИКОГДА не коммитить
 *.pem
-d100.pem

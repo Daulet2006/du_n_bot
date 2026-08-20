@@ -1,11 +1,5 @@
 .venv
-browser_profile
-capture
 logs
 __pycache__
 *.pyc
-bot.py
-bot_fixed.py
-monitor_only.py
-capture_api.py
-t.ps1
+
