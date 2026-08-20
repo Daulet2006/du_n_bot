@@ -462,6 +462,9 @@ function loadAdmin(){
   api('/api/admin/users').then(d=>{
     const st={pending:'⏳ ожидает',approved:'✅ одобрен',blocked:'⛔ заблокирован'};
     box.innerHTML=`
+    <div class="card"><div class="row"><div class="subj-name">🖥 Мониторинг сервера</div>
+      <button class="act ghost" onclick="refreshMetrics()">🔄 Обновить</button></div>
+      <div id="metrics-box"><div class="muted" style="padding:6px 0"><span class="spin"></span> загрузка…</div></div></div>
     <div class="card"><div class="subj-name">⚙️ Настройки</div>
       <label class="f">Лимит пользователей<input id="ad-max" type="number" value="${d.max_users}"></label>
       <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
@@ -484,8 +487,26 @@ function loadAdmin(){
         ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
         ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
         <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div></div>`).join('')||'<div class="empty">Пока никто не заходил.</div>'}`;
+    refreshMetrics();
   }).catch(e=>box.innerHTML=errBox(e));
 }
+const agoStr=s=>s<60?s+'с':(s<3600?Math.floor(s/60)+'м':Math.floor(s/3600)+'ч');
+function renderMetrics(m){
+  const s=m.server,r=m.requests,V=x=>x==null?'—':x;
+  return `<div style="margin-top:6px">CPU <b>${V(s.cpu_percent)}%</b> · RAM <b>${V(s.mem_percent)}%</b> (${V(s.mem_used_mb)}/${V(s.mem_total_mb)} МБ) · бот ${V(s.proc_rss_mb)} МБ</div>
+    <div class="muted">Load: ${(s.load||[]).join(' ')||'—'} · аптайм ${esc(m.uptime)} · циклов ${m.checks}</div>
+    <div style="margin-top:8px">Запросов: <b>${r.total}</b> · RPS 60с <b>${r.rps60.toFixed(2)}</b> · 10с ${r.rps10.toFixed(2)}</div>
+    <div class="scroll" style="margin-top:6px"><table><tr><th>Эндпоинт</th><th>✓</th><th>✗</th></tr>
+      ${r.by_path.map(p=>`<tr><td>${esc(p[0])}</td><td>${p[1]}</td><td style="color:${p[2]?'var(--red)':'inherit'}">${p[2]}</td></tr>`).join('')||'<tr><td colspan=3 class="muted">нет данных</td></tr>'}</table></div>
+    <div class="day-h" style="margin-top:8px">Юзеры (запросы)</div>
+    <div class="scroll"><table><tr><th>Кто</th><th>Всего</th><th>✓/✗</th><th>актив.</th></tr>
+      ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td>${u.ok}/${u.err}</td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
+    <div class="day-h" style="margin-top:8px">Последние запросы</div>
+    <div class="scroll"><table><tr><th>когда</th><th>кто</th><th>запрос</th><th>код·мс</th></tr>
+      ${r.recent.slice(0,20).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--red)':'inherit'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>`;
+}
+async function refreshMetrics(){const el=document.getElementById('metrics-box');if(!el)return;
+  try{el.innerHTML=renderMetrics(await api('/api/admin/metrics'));}catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
 async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
   try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}

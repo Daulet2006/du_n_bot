@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -545,6 +546,153 @@ def cache_clear(prefix=""):
 
 
 # ============================================================
+# METRICS (сервер + запросы) — для админ-мониторинга
+# ============================================================
+
+METRICS = {
+    "req_total": 0,
+    "by_path": defaultdict(lambda: [0, 0]),   # path -> [ok, err]
+    "by_user": defaultdict(lambda: {"count": 0, "ok": 0, "err": 0, "last": 0, "name": ""}),
+    "recent": deque(maxlen=60),               # (ts, tg_id, name, method, path, status, ms)
+    "times": deque(maxlen=3000),              # ts всех запросов (для RPS)
+}
+_metrics_lock = threading.Lock()
+_cpu_prev = [None]
+
+
+def record_request(tg_id, name, method, path, status, ms):
+    ok = 200 <= status < 400
+    now = time.time()
+    with _metrics_lock:
+        METRICS["req_total"] += 1
+        p = METRICS["by_path"][path]
+        p[0 if ok else 1] += 1
+        u = METRICS["by_user"][tg_id]
+        u["count"] += 1
+        u["ok" if ok else "err"] += 1
+        u["last"] = now
+        if name:
+            u["name"] = name
+        METRICS["recent"].append((now, tg_id, name, method, path, status, ms))
+        METRICS["times"].append(now)
+
+
+def request_stats():
+    now = time.time()
+    with _metrics_lock:
+        times = list(METRICS["times"])
+        by_path = sorted(([p, v[0], v[1]] for p, v in METRICS["by_path"].items()),
+                         key=lambda x: -(x[1] + x[2]))
+        by_user = sorted(({"tg_id": k, "name": v["name"], "count": v["count"],
+                           "ok": v["ok"], "err": v["err"], "ago": int(now - v["last"])}
+                          for k, v in METRICS["by_user"].items()), key=lambda x: -x["count"])
+        recent = [{"ago": int(now - ts), "tg_id": tg, "name": nm, "method": mth,
+                   "path": pth, "status": st, "ms": ms}
+                  for (ts, tg, nm, mth, pth, st, ms) in list(METRICS["recent"])[::-1]]
+        total = METRICS["req_total"]
+    rps60 = sum(1 for t in times if t > now - 60) / 60.0
+    rps10 = sum(1 for t in times if t > now - 10) / 10.0
+    return {"total": total, "rps60": round(rps60, 3), "rps10": round(rps10, 3),
+            "by_path": by_path, "by_user": by_user, "recent": recent}
+
+
+def _read_cpu():
+    with open("/proc/stat") as f:
+        vals = [int(x) for x in f.readline().split()[1:]]
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    return sum(vals), idle
+
+
+def cpu_percent():
+    try:
+        cur = _read_cpu()
+    except Exception:
+        return None
+    prev = _cpu_prev[0]
+    _cpu_prev[0] = cur
+    if not prev:
+        time.sleep(0.12)
+        try:
+            cur2 = _read_cpu()
+        except Exception:
+            return None
+        _cpu_prev[0] = cur2
+        dt, di = cur2[0] - cur[0], cur2[1] - cur[1]
+    else:
+        dt, di = cur[0] - prev[0], cur[1] - prev[1]
+    return round((1 - di / dt) * 100, 1) if dt > 0 else 0.0
+
+
+def server_metrics():
+    out = {"cpu_percent": None, "mem_percent": None, "mem_used_mb": None,
+           "mem_total_mb": None, "load": None, "proc_rss_mb": None}
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, _, rest = line.partition(":")
+                info[k] = int(rest.strip().split()[0])
+        total = info["MemTotal"]
+        avail = info.get("MemAvailable", info.get("MemFree", 0))
+        out["mem_total_mb"] = round(total / 1024)
+        out["mem_used_mb"] = round((total - avail) / 1024)
+        out["mem_percent"] = round((total - avail) / total * 100, 1)
+    except Exception:
+        pass
+    try:
+        with open("/proc/loadavg") as f:
+            out["load"] = f.read().split()[:3]
+    except Exception:
+        pass
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS"):
+                    out["proc_rss_mb"] = round(int(line.split()[1]) / 1024)
+                    break
+    except Exception:
+        pass
+    out["cpu_percent"] = cpu_percent()
+    return out
+
+
+def metrics_text():
+    s = server_metrics()
+    r = request_stats()
+    up = fmt_dur(time.time() - STATE["start_time"])
+    lines = [
+        "🖥 СЕРВЕР",
+        f"CPU: {s['cpu_percent']}% | RAM: {s['mem_percent']}% "
+        f"({s['mem_used_mb']}/{s['mem_total_mb']} МБ)",
+        f"Load: {' '.join(s['load']) if s['load'] else '—'} | бот: {s['proc_rss_mb']} МБ",
+        f"Аптайм: {up} | циклов: {STATE['checks']}",
+        "",
+        "📊 ЗАПРОСЫ",
+        f"Всего: {r['total']} | RPS 60с: {r['rps60']:.2f} | 10с: {r['rps10']:.2f}",
+        "Эндпоинты:",
+    ]
+    for p, ok, err in r["by_path"][:6]:
+        lines.append(f"  {p} — {ok}✓ {err}✗")
+    lines.append("Юзеры:")
+    for u in r["by_user"][:6]:
+        lines.append(f"  {u['name'] or u['tg_id']} — {u['count']} ({u['ok']}✓/{u['err']}✗)")
+    return "\n".join(lines)
+
+
+def metrics_hourly():
+    while True:
+        time.sleep(3600)
+        try:
+            m = server_metrics()
+            log.info("HOURLY cpu=%s%% mem=%s%% load=%s rps60=%.2f",
+                     m["cpu_percent"], m["mem_percent"], m["load"], request_stats()["rps60"])
+            if (m["cpu_percent"] or 0) > 85 or (m["mem_percent"] or 0) > 85:
+                notify(f"⚠️ Нагрузка: CPU {m['cpu_percent']}%, RAM {m['mem_percent']}%.")
+        except Exception as e:
+            log.warning("metrics_hourly: %s", e)
+
+
+# ============================================================
 # RUNTIME STATE
 # ============================================================
 
@@ -649,6 +797,7 @@ def set_bot_commands():
             {"command": "users", "description": "Список пользователей"},
             {"command": "pending", "description": "Заявки на доступ"},
             {"command": "add", "description": "Одобрить по @username заранее"},
+            {"command": "metrics", "description": "Мониторинг: сервер, RPS, запросы"},
             {"command": "broadcast", "description": "Рассылка всем"},
             {"command": "setmax", "description": "Лимит пользователей"},
         ]
@@ -921,6 +1070,8 @@ def _handle_update(upd):
         notify(status_text())
     elif cmd == "stats":
         notify(stats_text())
+    elif cmd in ("metrics", "server"):
+        notify(metrics_text())
     elif cmd in ("users", "pending"):
         notify(users_text(only_pending=(cmd == "pending")))
     elif cmd == "broadcast":
@@ -944,8 +1095,8 @@ def _handle_update(upd):
         ok, m = admin_block(arg) if arg.isdigit() else (False, "id?")
         notify(f"{arg}: {m}")
     elif cmd == "help":
-        notify("Владелец:\n/app — мини-апп\n/status /stats\n/users /pending\n"
-               "/add @username — одобрить по нику заранее\n"
+        notify("Владелец:\n/app — мини-апп\n/status /stats\n/metrics — сервер и запросы\n"
+               "/users /pending\n/add @username — одобрить по нику заранее\n"
                "/approve <id> /block <id>\n/broadcast <текст>\n/setmax <N>")
     else:
         notify(f"Неизвестная команда: /{cmd}")
@@ -1498,12 +1649,22 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except Exception:
             pass
+        p = getattr(self, "_upath", "")
+        if p.startswith("/api/"):   # считаем только осмысленные API-запросы
+            try:
+                record_request(getattr(self, "_tg", None), getattr(self, "_name", ""),
+                               getattr(self, "_method", ""), p, code,
+                               int((time.time() - getattr(self, "_t0", time.time())) * 1000))
+            except Exception:
+                pass
 
     def _ctx(self):
         user = verify_init_data(self.headers.get("X-Init-Data", ""))
         if not user:
             return None
         tg_id = user.get("id")
+        self._tg = tg_id
+        self._name = user.get("first_name") or user.get("username") or ""
         is_owner = OWNER_ID and str(tg_id) == str(OWNER_ID)
         rec = None if is_owner else user_get(tg_id)
         status = "approved" if is_owner else (rec["status"] if rec else "none")
@@ -1516,6 +1677,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- GET ----
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        self._t0 = time.time(); self._method = "GET"; self._upath = u.path
         if u.path in ("/", "/index.html"):
             try:
                 html = (BASE_DIR / "miniapp.html").read_bytes()
@@ -1547,6 +1709,12 @@ class Handler(BaseHTTPRequestHandler):
                                         "max_users": int(setting_get("max_users", MAX_USERS_DEFAULT)),
                                         "approved": count_approved(),
                                         "preapproved": preapproved_list()})
+            if u.path == "/api/admin/metrics":
+                if not ctx["admin"]:
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"server": server_metrics(), "requests": request_stats(),
+                                        "uptime": fmt_dur(time.time() - STATE["start_time"]),
+                                        "checks": STATE["checks"]})
             # --- дальше нужен approved + рабочий auth ---
             if ctx["status"] != "approved":
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
@@ -1574,6 +1742,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST ----
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        self._t0 = time.time(); self._method = "POST"; self._upath = u.path
         if not u.path.startswith("/api/"):
             return self._send(404, {"error": "not found"})
         ctx = self._ctx()
@@ -1788,6 +1957,7 @@ def main():
     seed_default_target()
     set_bot_commands()
     start_http_server()
+    threading.Thread(target=metrics_hourly, daemon=True).start()
 
     notify("🤖 Бот запущен (мультиюзер).\nВладелец: /app /status /users /broadcast /setmax /help")
 
