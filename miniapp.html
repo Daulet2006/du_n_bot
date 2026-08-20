@@ -88,6 +88,24 @@
   .stream-code{font-weight:750;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
   .stream-meta{color:var(--text-2);font-size:12.5px;margin-top:5px}
   .stream-meta b{color:var(--text);font-weight:600}
+  /* ===== пагинация ===== */
+  .pager{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:4px}
+  .pager button{min-width:48px}
+  .pager button[disabled]{opacity:.35}
+  .pager .pinfo{font-size:13px;font-weight:600;color:var(--text-2);min-width:56px;text-align:center}
+  /* ===== записи-строки / карточки ===== */
+  .item{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2);margin-bottom:8px;cursor:pointer;border-left:3px solid var(--info)}
+  .item:active{transform:scale(.995)}
+  .item .ic{width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:16px;background:color-mix(in srgb,var(--info) 14%,transparent)}
+  .item .tx{min-width:0;flex:1}
+  .item .tt{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .sb{color:var(--text-2);font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .arr{color:var(--hint);flex:none}
+  /* ===== цели: акцент по режиму ===== */
+  .tgt{border-left:3px solid var(--line)}
+  .tgt.auto{border-left-color:var(--accent-2)}
+  .tgt.notify{border-left-color:var(--info)}
+  .tgt.off{opacity:.62}
   /* ===== buttons ===== */
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   button.act{border:1px solid transparent;border-radius:var(--r-sm);padding:9px 14px;font-size:13px;font-weight:650;
@@ -315,14 +333,23 @@ let SUBJECTS=[];
 let WATCHED=new Set(), WATCHED_SUBJ=new Set();
 async function refreshWatched(){try{const d=await api('/api/targets');WATCHED=new Set();WATCHED_SUBJ=new Set();
   (d.targets||[]).forEach(t=>{if(!t.enabled)return; if(t.kind==='subject'){if(t.subject_id)WATCHED_SUBJ.add(t.subject_id);}else if(t.stream_id)WATCHED.add(t.stream_id);});}catch(e){}}
+const PER=5, PAGE={subjects:0,users:0};
+function pager(id,total){const pages=Math.max(1,Math.ceil(total/PER));if(PAGE[id]>=pages)PAGE[id]=pages-1;if(PAGE[id]<0)PAGE[id]=0;
+  if(pages<=1)return '';const p=PAGE[id];
+  return `<div class="pager"><button class="act ghost" ${p<=0?'disabled':''} onclick="pg('${id}',-1)">← Назад</button>
+    <span class="pinfo">${p+1} / ${pages}</span>
+    <button class="act ghost" ${p>=pages-1?'disabled':''} onclick="pg('${id}',1)">Вперёд →</button></div>`;}
+function pg(id,d){PAGE[id]=(PAGE[id]||0)+d;({subjects:loadSubjects,users:loadAdmin})[id]?.();}
 function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
   const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
   SUBJECTS=data.subjects; refreshWatched();
   if(!SUBJECTS.length)return box.innerHTML='<div class="empty">Предметов нет.</div>';
-  box.innerHTML=SUBJECTS.map((s,i)=>`<div class="card subj" data-i="${i}">
+  const pages=Math.max(1,Math.ceil(SUBJECTS.length/PER)); if(PAGE.subjects>=pages)PAGE.subjects=pages-1; if(PAGE.subjects<0)PAGE.subjects=0;
+  const start=PAGE.subjects*PER;
+  box.innerHTML=SUBJECTS.map((s,i)=>({s,i})).slice(start,start+PER).map(({s,i})=>`<div class="card subj" data-i="${i}">
     <div class="row" onclick="toggleSubj(${i})"><div style="min-width:0"><div class="subj-name">${esc(s.name)}</div>
-      <div class="muted" style="margin-top:2px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}</div></div><div class="chev">▶</div></div>
-    <div class="streams" id="st-${i}" hidden></div></div>`).join('');
+      <div class="muted" style="margin-top:3px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}${WATCHED_SUBJ.has(s.subject_id)?' <span class="badge b-violet">🎯 слежу</span>':''}</div></div><div class="chev">▶</div></div>
+    <div class="streams" id="st-${i}" hidden></div></div>`).join('') + pager('subjects',SUBJECTS.length);
 });}
 function streamCard(i,j,s,st){
   const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur, watched=WATCHED.has(st.id)&&!cur&&!conf;
@@ -457,11 +484,18 @@ function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
   const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
   const items=data.items,reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
   MY_ITEMS=reg;
-  box.innerHTML=`<div class="card"><div class="subj-name">📋 Мои записи (${reg.length})</div>
-    <div class="scroll"><table><tr><th>Предмет</th><th>Поток</th><th>Преподаватель</th></tr>
-    ${reg.map((x,i)=>`<tr onclick="showClass(${i})" style="cursor:pointer"><td>${esc(x.name)}</td><td><b>${esc(x.code||'—')}</b></td><td>${esc(x.teacher||'—')}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">Пока нет записей.</td></tr>'}</table></div>
-    ${notReg.length?`<div class="muted" style="margin-top:8px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}</div>
-    <div class="modes">
+  box.innerHTML=`<div class="tiles">
+      ${tile('Записей', reg.length, null)}
+      ${tile('Без потока', notReg.length, null)}
+      ${tile('Пар/нед', reg.reduce((n,x)=>n+(x.slots||[]).length,0), null)}</div>
+    <div class="day-h">📋 Мои записи</div>
+    ${reg.map((x,i)=>`<div class="item" onclick="showClass(${i})">
+      <div class="ic">📘</div>
+      <div class="tx"><div class="tt">${esc(x.name)}</div>
+        <div class="sb">${esc(x.code||'—')} · 👤 ${esc(x.teacher||'—')}</div></div>
+      <div class="arr">›</div></div>`).join('')||'<div class="empty">Пока нет записей.</div>'}
+    ${notReg.length?`<div class="muted" style="margin:2px 2px 12px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}
+    <div class="modes" style="margin-top:6px">
       <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Календарь</button>
       <button class="act ${MY_VIEW==='list'?'primary':'ghost'}" onclick="setMyView('list')">📄 По дням</button></div>
     <div id="my-sched"></div>`;
@@ -491,11 +525,14 @@ function loadPlan(){const out=document.getElementById('plan-out');
     if(err)return out.innerHTML=errBox(err);
     PLAN_DATA=data;
     const placed=placedList(),unpl=data.assignment.filter(a=>a.unplaced);
-    let html=`<div class="card"><div class="row">
-      <div class="subj-name">${PLAN_PROFILE==='work'?('💼 Работа · будни '+(PLAN_WHEN==='evening'?'вечер':'утро')):'📚 Учёба (сжато)'}</div>
-      <span class="pill">${data.days.length} дн · ${data.days_off} выходных</span></div>
-      <div class="muted" style="margin-top:4px">Учебные дни: ${data.days.map(dayRu).join(', ')||'—'}</div>
-      ${data.capped?'<div class="muted">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
+    let html=`<div class="tiles">
+        ${tile('Учебных дней', data.days.length, null)}
+        ${tile('Выходных', data.days_off, null)}
+        ${tile('Предметов', placed.length, null)}</div>
+      <div class="card" style="padding:12px 14px"><div class="muted">
+        ${PLAN_PROFILE==='work'?('💼 Для работы · будни '+(PLAN_WHEN==='evening'?'вечером':'утром')):'📚 Для учёбы (максимально сжато)'}<br>
+        Дни: <b style="color:var(--text)">${data.days.map(dayRu).join(', ')||'—'}</b>${data.unplaced?` · не вписалось: ${data.unplaced}`:''}</div>
+        ${data.capped?'<div class="muted" style="margin-top:4px">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
     const byDay={};placed.forEach((a,idx)=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,a,idx});}));
     DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((x,y)=>x.t.localeCompare(y.t));
       if(ss.length)html+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(({t,a,idx})=>`
@@ -534,16 +571,17 @@ async function setNewStreams(on){try{await api('/api/settings',{method:'POST',bo
 function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
   const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
   const {targets,status,prefix}=data;
-  const list = targets.length ? targets.map(t=>{const isSubj=t.kind==='subject';return `<div class="card">
-
-    <div class="row"><div><div class="subj-name">${esc(t.name||t.stream_code)}</div>
-      <div class="muted">${isSubj?'🔔 любой поток предмета':('Поток '+esc(t.stream_code||t.stream_id||'—'))} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
+  const list = targets.length ? targets.map(t=>{const isSubj=t.kind==='subject';
+    const cls='card tgt '+(!t.enabled?'off':(isSubj?'notify':(t.auto_register?'auto':'notify')));
+    return `<div class="${cls}">
+    <div class="row"><div style="min-width:0"><div class="subj-name">${esc(t.name||t.stream_code)}</div>
+      <div class="muted" style="margin-top:2px">${isSubj?'<span class="badge b-violet">🔔 любой поток</span>':`<span class="badge ${t.auto_register?'b-violet':'b-blue'}">${t.auto_register?'авто-запись':'уведомление'}</span> <span class="pill">${esc(t.stream_code||t.stream_id||'—')}</span>`} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
       <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
-    <div class="row" style="margin-top:10px"><span class="muted">Статус: ${esc(status[(prefix||'')+t.id]||'—')}</span>
+    <div class="row" style="margin-top:11px"><span class="muted" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(status[(prefix||'')+t.id]||'—')}</span>
       <div class="acts" style="margin:0">
         ${isSubj?'':`<button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
         <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>`}
-        ${t.id!=='default'?`<button class="act ghost" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
+        ${t.id!=='default'?`<button class="act danger" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
   </div>`;}).join('') : '<div class="empty">Слежек нет.<br>Добавь на вкладке «Предметы».</div>';
   box.innerHTML = nnsCard() + list;
 });}
@@ -576,13 +614,16 @@ function loadAdmin(){
       <textarea id="ad-bc" rows="3" placeholder="Текст обновления… (или выбери готовый шаблон выше)"></textarea>
       <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>
     <div class="subj-name" style="margin:6px 2px 8px">👥 Пользователи (${d.users.length})</div>
-    ${d.users.map(u=>`<div class="card"><div class="row">
-      <div><div class="subj-name">${esc(u.name||u.username||u.tg_id)}</div>
-        <div class="muted">@${esc(u.username||'—')} · id ${u.tg_id} · ${st[u.status]||u.status}</div></div></div>
-      <div class="acts">
-        ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
-        ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
-        <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div></div>`).join('')||'<div class="empty">Пока никто не заходил.</div>'}`;
+    ${(()=>{const pages=Math.max(1,Math.ceil(d.users.length/PER));if(PAGE.users>=pages)PAGE.users=pages-1;if(PAGE.users<0)PAGE.users=0;const start=PAGE.users*PER;
+      const sb={pending:'b-amber',approved:'b-green',blocked:'b-red'};
+      return d.users.slice(start,start+PER).map(u=>`<div class="card"><div class="row">
+        <div style="min-width:0"><div class="subj-name">${esc(u.name||u.username||u.tg_id)}</div>
+          <div class="muted" style="margin-top:2px">@${esc(u.username||'—')} · id ${u.tg_id} <span class="badge ${sb[u.status]||'b-blue'}">${st[u.status]||u.status}</span></div></div></div>
+        <div class="acts">
+          ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
+          ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
+          <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div></div>`).join('')+pager('users',d.users.length);})()
+      ||'<div class="empty">Пока никто не заходил.</div>'}`;
     refreshMetrics();
   }).catch(e=>box.innerHTML=errBox(e));
 }
