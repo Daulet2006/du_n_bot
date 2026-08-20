@@ -106,6 +106,14 @@
   .tgt.auto{border-left-color:var(--accent-2)}
   .tgt.notify{border-left-color:var(--info)}
   .tgt.off{opacity:.62}
+  /* ===== элементы расписания/плана ===== */
+  .pl-item{display:flex;gap:11px;padding:11px 12px;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:13px;background:var(--surface-2);margin-bottom:8px}
+  .pl-item.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
+  .pl-item.ok{border-left-color:var(--success);background:color-mix(in srgb,var(--success) 6%,var(--surface-2))}
+  .pl-item.full{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 5%,var(--surface-2))}
+  .pl-time{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700;font-size:12.5px;flex:none;width:98px;padding-top:1px}
+  .pl-main{min-width:0;flex:1}
+  .pl-title{font-weight:700;font-size:14px;letter-spacing:-.01em}
   /* ===== buttons ===== */
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   button.act{border:1px solid transparent;border-radius:var(--r-sm);padding:9px 14px;font-size:13px;font-weight:650;
@@ -333,23 +341,21 @@ let SUBJECTS=[];
 let WATCHED=new Set(), WATCHED_SUBJ=new Set();
 async function refreshWatched(){try{const d=await api('/api/targets');WATCHED=new Set();WATCHED_SUBJ=new Set();
   (d.targets||[]).forEach(t=>{if(!t.enabled)return; if(t.kind==='subject'){if(t.subject_id)WATCHED_SUBJ.add(t.subject_id);}else if(t.stream_id)WATCHED.add(t.stream_id);});}catch(e){}}
-const PER=5, PAGE={subjects:0,users:0};
+const PER=5, PAGE={users:0,recent:0};
 function pager(id,total){const pages=Math.max(1,Math.ceil(total/PER));if(PAGE[id]>=pages)PAGE[id]=pages-1;if(PAGE[id]<0)PAGE[id]=0;
   if(pages<=1)return '';const p=PAGE[id];
   return `<div class="pager"><button class="act ghost" ${p<=0?'disabled':''} onclick="pg('${id}',-1)">← Назад</button>
     <span class="pinfo">${p+1} / ${pages}</span>
     <button class="act ghost" ${p>=pages-1?'disabled':''} onclick="pg('${id}',1)">Вперёд →</button></div>`;}
-function pg(id,d){PAGE[id]=(PAGE[id]||0)+d;({subjects:loadSubjects,users:loadAdmin})[id]?.();}
+function pg(id,d){PAGE[id]=(PAGE[id]||0)+d;({users:loadAdmin,recent:()=>showMetrics(LAST_METRICS)})[id]?.();}
 function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
   const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
   SUBJECTS=data.subjects; refreshWatched();
   if(!SUBJECTS.length)return box.innerHTML='<div class="empty">Предметов нет.</div>';
-  const pages=Math.max(1,Math.ceil(SUBJECTS.length/PER)); if(PAGE.subjects>=pages)PAGE.subjects=pages-1; if(PAGE.subjects<0)PAGE.subjects=0;
-  const start=PAGE.subjects*PER;
-  box.innerHTML=SUBJECTS.map((s,i)=>({s,i})).slice(start,start+PER).map(({s,i})=>`<div class="card subj" data-i="${i}">
+  box.innerHTML=SUBJECTS.map((s,i)=>`<div class="card subj" data-i="${i}">
     <div class="row" onclick="toggleSubj(${i})"><div style="min-width:0"><div class="subj-name">${esc(s.name)}</div>
       <div class="muted" style="margin-top:3px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}${WATCHED_SUBJ.has(s.subject_id)?' <span class="badge b-violet">🎯 слежу</span>':''}</div></div><div class="chev">▶</div></div>
-    <div class="streams" id="st-${i}" hidden></div></div>`).join('') + pager('subjects',SUBJECTS.length);
+    <div class="streams" id="st-${i}" hidden></div></div>`).join('');
 });}
 function streamCard(i,j,s,st){
   const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur, watched=WATCHED.has(st.id)&&!cur&&!conf;
@@ -473,9 +479,11 @@ function renderDayList(reg){
   const byDay={};reg.forEach((x,si)=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,si,name:x.name,code:x.code,teacher:x.teacher});}));
   let grid='';
   DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
-    if(ss.length)grid+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(s=>`<div class="sess" style="cursor:pointer" onclick="showClass(${s.si})"><div class="t">${esc(s.time)}</div>
-      <div><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.code||'')}</span></div>
-      ${s.teacher?`<div class="muted">👤 ${esc(s.teacher)}</div>`:''}<div class="muted">📍 ауд. ${esc(s.room||'—')}</div></div></div>`).join('')}</div>`;});
+    if(ss.length)grid+=`<div class="day-h" style="margin-top:12px">${ru}</div>${ss.map(s=>`<div class="pl-item cur" style="cursor:pointer" onclick="showClass(${s.si})">
+      <div class="pl-time">${esc(s.time)}</div>
+      <div class="pl-main"><div class="pl-title">${esc(s.name)} <span class="muted" style="font-weight:600">${esc(s.code||'')}</span></div>
+        <div class="muted" style="margin-top:2px">${s.teacher?`👤 ${esc(s.teacher)} · `:''}📍 ауд. ${esc(s.room||'—')}</div></div>
+      <div class="arr">›</div></div>`).join('')}`;});
   return grid||'<div class="empty">Расписание пустое.</div>';
 }
 let MY_VIEW='cal';
@@ -535,13 +543,14 @@ function loadPlan(){const out=document.getElementById('plan-out');
         ${data.capped?'<div class="muted" style="margin-top:4px">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
     const byDay={};placed.forEach((a,idx)=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,a,idx});}));
     DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((x,y)=>x.t.localeCompare(y.t));
-      if(ss.length)html+=`<div class="card"><div class="day-h">${ru}</div>${ss.map(({t,a,idx})=>`
-        <div class="sess" style="${a.current?'background:hsla(140,60%,45%,.12);border-radius:8px;padding-left:6px':''}"><div class="t">${esc(t)}</div><div style="flex:1">
-          <div><b>${esc(a.subject)}</b> <span class="muted">${esc(a.code||'')}</span>
-            ${a.current?'<span class="badge b-blue">✓ записан</span>':(a.free>0?`<span class="badge b-green">своб ${a.free}</span>`:'<span class="badge b-red">полно</span>')}</div>
-          ${a.teacher?`<div class="muted" style="font-size:12px">👤 ${esc(a.teacher)}</div>`:''}
-          <div class="acts">${planActions(idx,a)}</div></div></div>`).join('')}</div>`;});
-    if(unpl.length)html+=`<div class="card"><div class="muted">Не удалось вписать без конфликта: ${unpl.map(a=>esc(a.subject)).join(', ')}</div></div>`;
+      if(ss.length)html+=`<div class="day-h" style="margin-top:12px">${ru}</div>${ss.map(({t,a,idx})=>{
+        const state=a.current?'cur':(a.free>0?'ok':'full');
+        const tag=a.current?'<span class="badge b-blue">записан</span>':(a.free>0?`<span class="badge b-green">своб ${a.free}</span>`:'<span class="badge b-red">полно</span>');
+        return `<div class="pl-item ${state}"><div class="pl-time">${esc(t)}</div>
+          <div class="pl-main"><div class="pl-title">${esc(a.subject)} <span class="muted" style="font-weight:600">${esc(a.code||'')}</span> ${tag}</div>
+            ${a.teacher?`<div class="muted" style="margin-top:2px">👤 ${esc(a.teacher)}</div>`:''}
+            <div class="acts">${planActions(idx,a)}</div></div></div>`;}).join('')}`;});
+    if(unpl.length)html+=`<div class="card" style="margin-top:12px"><div class="muted">Не удалось вписать без конфликта: ${unpl.map(a=>esc(a.subject)).join(', ')}</div></div>`;
     out.innerHTML=html;
   });
 }
@@ -647,8 +656,11 @@ function renderMetrics(m){
       ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td><span style="color:var(--success)">${u.ok}</span>/<span style="color:${u.err?'var(--danger)':'var(--text-2)'}">${u.err}</span></td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
     <div class="day-h" style="margin-top:12px">Последние запросы</div>
     <div class="scroll"><table><tr><th>когда</th><th>кто</th><th>запрос</th><th>код·мс</th></tr>
-      ${r.recent.slice(0,20).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--danger)':'var(--success)'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>`;
+      ${(()=>{const rec=r.recent,pages=Math.max(1,Math.ceil(rec.length/PER));if(PAGE.recent>=pages)PAGE.recent=pages-1;if(PAGE.recent<0)PAGE.recent=0;const st=PAGE.recent*PER;
+        return rec.slice(st,st+PER).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--danger)':'var(--success)'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>';})()}</table></div>
+      ${pager('recent',r.recent.length)}`;
 }
+function showMetrics(d){const el=document.getElementById('metrics-box');if(!el)return;el.innerHTML=renderMetrics(d);requestAnimationFrame(()=>drawEndpointChart(d.requests.by_path));}
 function roundRect(c,x,y,w,h,r){r=Math.max(0,Math.min(r,h/2,w/2));c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();c.fill();}
 function drawEndpointChart(rows){
   const cv=document.getElementById('mchart'); if(!cv) return;
@@ -670,8 +682,9 @@ function drawEndpointChart(rows){
     c.fillStyle=txt; c.textAlign='left'; c.fillText(String(tot),bx+bw+6,y);
   });
 }
+let LAST_METRICS=null;
 async function refreshMetrics(){const el=document.getElementById('metrics-box');if(!el)return;
-  try{const d=await api('/api/admin/metrics');el.innerHTML=renderMetrics(d);requestAnimationFrame(()=>drawEndpointChart(d.requests.by_path));}
+  try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;showMetrics(LAST_METRICS);}
   catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
 async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
