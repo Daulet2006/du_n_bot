@@ -7,6 +7,7 @@ __pycache__/
 *.pyc
 
 # runtime data
+data/
 logs/
 capture/
 browser_profile/

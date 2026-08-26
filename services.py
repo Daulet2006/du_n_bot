@@ -1,0 +1,367 @@
+"""
+СЕРВИСЫ (бизнес-логика): слежка за новыми потоками/парами, обработка целей,
+конфликты расписания, планировщик, проверка Telegram initData, троттлинг.
+"""
+
+import hashlib
+import hmac
+import json
+import threading
+import time
+import urllib.parse
+
+from config import (NEWSTREAM_SCAN, NNS_LAST, NOTIFIED, NOTIFIED_CONF, SLOT_SIG,
+                    STATE, STREAM_SEEN, TELEGRAM_BOT_TOKEN, stkey)
+from db import set_target_field, setting_get, setting_set
+from narxoz import (all_subjects, fetch_all_streams, fetch_streams, grab_stream,
+                    pick_stream, schedule_slots, stream_details, stream_seats,
+                    teacher_name)
+from notify import notify_user
+
+
+# ============================================================
+# MONITOR / слежка за потоками
+# ============================================================
+
+def nns_enabled(tg_id):
+    return setting_get(f"newstreams:{tg_id}", "1") != "0"
+
+
+def nns_set(tg_id, on):
+    setting_set(f"newstreams:{tg_id}", "1" if on else "0")
+
+
+def scan_new_streams(auth, tg_id):
+    """Раз в NEWSTREAM_SCAN сек уведомляет о: (1) новом потоке по предмету,
+    (2) добавленных парах в уже существующий поток. Первый скан только запоминает базу."""
+    if not nns_enabled(tg_id):
+        return
+    now = time.time()
+    if now - NNS_LAST.get(tg_id, 0) < NEWSTREAM_SCAN:
+        return
+    NNS_LAST[tg_id] = now
+    for s, streams in fetch_all_streams(auth, all_subjects(auth)):
+        skey = (tg_id, s["subject_id"])
+        seen = STREAM_SEEN.get(skey)          # None -> первый скан этого предмета
+        for x in streams:
+            sid = x.get("id")
+            sig = len(schedule_slots(x))
+            prev_sig = SLOT_SIG.get((tg_id, sid))
+            SLOT_SIG[(tg_id, sid)] = sig
+            if seen is None:
+                continue                       # первый скан — только запоминаем
+            if sid not in seen:
+                notify_user(tg_id, f"🆕 Новый поток по «{s['name']}»:\n{stream_details(x)}"
+                                   "\nОткрой /app, чтобы записаться.")
+            elif prev_sig is not None and sig > prev_sig:
+                notify_user(tg_id, f"➕ В потоке «{x.get('code') or '—'}» по «{s['name']}» "
+                                   f"добавились пары ({prev_sig}→{sig}):\n{stream_details(x)}")
+        STREAM_SEEN[skey] = {x.get("id") for x in streams}
+
+
+def process_target(auth, tg_id, t):
+    tid = t.get("id")
+    k = stkey(tg_id, tid)
+    streams = fetch_streams(auth, t, fresh=True)
+
+    # цель на ПРЕДМЕТ: уведомить, как только появится ЛЮБОЙ поток
+    if t.get("kind") == "subject":
+        if streams:
+            STATE["target_status"][k] = f"потоки появились: {len(streams)}"
+            notify_user(tg_id, f"🔔 У предмета «{t.get('name')}» появились потоки "
+                               f"({len(streams)})! Открой /app, чтобы выбрать и записаться.")
+            set_target_field(tg_id, tid, enabled=False)
+        else:
+            STATE["target_status"][k] = "потоков ещё нет"
+        return
+
+    s = pick_stream(streams, t)
+    if s is None:
+        STATE["target_status"][k] = "поток не открыт"
+        NOTIFIED.discard(k)
+        NOTIFIED_CONF.discard(k)
+        return
+    students, capacity, free = stream_seats(s)
+    STATE["target_status"][k] = f"{students}/{capacity} своб.{free}"
+
+    if s["id"] == t.get("current_stream_id"):
+        STATE["target_status"][k] = f"записан ✓ ({students}/{capacity})"
+        if t.get("enabled"):
+            set_target_field(tg_id, tid, enabled=False)
+            notify_user(tg_id, f"✅ Уже записан на {t.get('stream_code') or t.get('name')}.")
+        return
+
+    if free <= 0:
+        NOTIFIED.discard(k)
+        NOTIFIED_CONF.discard(k)
+        return
+
+    label = t.get("stream_code") or s.get("code") or t.get("name")
+    # конфликт по времени с другими записями -> зарегистрироваться нельзя
+    conf = conflict_names(_slot_minutes(schedule_slots(s)), user_busy(auth, t.get("subject_id")))
+    if conf:
+        STATE["target_status"][k] = f"место есть, но конфликт: {', '.join(conf)}"
+        if k not in NOTIFIED_CONF:
+            NOTIFIED_CONF.add(k)
+            notify_user(tg_id, f"🔔 Есть место: {label} (своб.{free}), но КОНФЛИКТ по времени с: "
+                               f"{', '.join(conf)} — записаться нельзя. Освободи это время в /app "
+                               f"(если это для друга — пусть освободит у себя).")
+        return
+    NOTIFIED_CONF.discard(k)   # конфликт исчез -> при новом конфликте уведомим снова
+
+    if t.get("auto_register"):
+        notify_user(tg_id, f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
+        ok, message = grab_stream(auth, t["icsid"], t["curriculum_id"], s["id"],
+                                  t.get("current_stream_id"), label)
+        notify_user(tg_id, ("✅ " if ok else "⚠️ ") + message)
+        if ok:
+            set_target_field(tg_id, tid, enabled=False, current_stream_id=s["id"])
+            STATE["target_status"][k] = "записан ✓"
+    elif k not in NOTIFIED:
+        NOTIFIED.add(k)
+        notify_user(tg_id, f"🔔 Появилось место: {label} ({students}/{capacity}, своб.{free}).\n"
+                           f"Открой мини-апп чтобы записаться: /app")
+
+
+# ============================================================
+# MINI APP API (данные для фронта)
+# ============================================================
+
+_throttle = {}          # tg_id -> last_ts (анти-DoS на дорогие незащищённые вызовы)
+_throttle_lock = threading.Lock()
+
+
+def _throttle_hit(tg_id, window=15.0):
+    now = time.time()
+    with _throttle_lock:
+        last = _throttle.get(tg_id, 0)
+        _throttle[tg_id] = now
+        if len(_throttle) > 5000:      # не растём безгранично
+            _throttle.clear()
+    return now - last < window
+
+
+def verify_init_data(init_data):
+    if not init_data or not TELEGRAM_BOT_TOKEN:
+        return None
+    try:
+        pairs = {k: v[0] for k, v in
+                 urllib.parse.parse_qs(init_data, keep_blank_values=True).items()}
+        their_hash = pairs.pop("hash", None)
+        if not their_hash:
+            return None
+        dcs = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+        secret = hmac.new(b"WebAppData", TELEGRAM_BOT_TOKEN.encode(), hashlib.sha256).digest()
+        calc = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calc, their_hash):
+            return None
+        if time.time() - int(pairs.get("auth_date", "0")) > 86400:
+            return None
+        return json.loads(pairs.get("user", "{}"))
+    except Exception:
+        return None
+
+
+def api_streams(auth, q):
+    t = {"curriculum_id": q["curriculum_id"][0], "subject_id": q["subject_id"][0],
+         "study_years_id": q["study_years_id"][0], "period": q.get("period", ["1"])[0]}
+    busy = user_busy(auth, t["subject_id"])
+    out = []
+    for s in fetch_streams(auth, t):
+        students, capacity, free = stream_seats(s)
+        conf = conflict_names(_slot_minutes(schedule_slots(s)), busy)
+        out.append({"id": s.get("id"), "code": s.get("code"), "teacher": teacher_name(s),
+                    "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
+                    "students": students, "capacity": capacity, "free": free,
+                    "conflict": bool(conf), "conflict_with": conf})
+    return out
+
+
+def api_my(auth):
+    subjects = all_subjects(auth)
+    registered = [s for s in subjects if s.get("current_stream_id")]
+    streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(auth, registered)}
+    out = []
+    for s in subjects:
+        item = {"name": s["name"], "subject_id": s["subject_id"],
+                "curriculum_id": s["curriculum_id"], "icsid": s["icsid"],
+                "code": s.get("current_stream_code"),
+                "stream_id": s.get("current_stream_id"), "teacher": "",
+                "slots": [], "building": "", "students": 0, "capacity": 0, "free": 0,
+                "registered": bool(s.get("current_stream_id"))}
+        if s.get("current_stream_id"):
+            cur = next((x for x in streams_by_subj.get(s["subject_id"], [])
+                        if x.get("id") == s["current_stream_id"]), None)
+            if cur:
+                item["teacher"] = teacher_name(cur)
+                item["students"], item["capacity"], item["free"] = stream_seats(cur)
+                slots = schedule_slots(cur)
+                item["slots"] = [{"day": day, "time": tt, "room": room, "building": bld}
+                                 for (day, tt, room, bld) in slots]
+                item["building"] = next((b for (_d, _t, _r, b) in slots if b), "")
+        out.append(item)
+    return out
+
+
+def _slot_minutes(slots):
+    out = []
+    for (day, tt, _room, _bld) in slots:
+        try:
+            a, b = tt.split("-")
+            out.append((day.upper(), int(a[:2]) * 60 + int(a[3:5]),
+                        int(b[:2]) * 60 + int(b[3:5])))
+        except Exception:
+            pass
+    return out
+
+
+def _conflict(a, b):
+    for (d1, s1, e1) in a:
+        for (d2, s2, e2) in b:
+            if d1 == d2 and s1 < e2 and s2 < e1:
+                return True
+    return False
+
+
+def user_busy(auth, exclude_subject_id):
+    """Занятые интервалы юзера (по текущим записям, кроме указанного предмета).
+    -> [(day, start, end, subject_name), ...]. Данные из кэша — дёшево."""
+    out = []
+    reg = [s for s in all_subjects(auth)
+           if s.get("current_stream_id") and s["subject_id"] != exclude_subject_id]
+    for s, streams in fetch_all_streams(auth, reg):
+        cur = next((x for x in streams if x.get("id") == s["current_stream_id"]), None)
+        if cur:
+            for (d, st, e) in _slot_minutes(schedule_slots(cur)):
+                out.append((d, st, e, s["name"]))
+    return out
+
+
+def conflict_names(slots_min, busy):
+    """С кем из текущих записей пересекается по времени (имена предметов)."""
+    names = set()
+    for (d1, s1, e1) in slots_min:
+        for (d2, s2, e2, name) in busy:
+            if d1 == d2 and s1 < e2 and s2 < e1:
+                names.add(name)
+    return sorted(names)
+
+
+WEEKDAYS = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"}
+
+
+WEEKEND = {"SATURDAY", "SUNDAY"}
+
+
+def _cand_pref(c, profile, when):
+    """Меньше = лучше. Порядок кандидатов, чтобы первое решение уже было хорошим."""
+    days = set(d for (d, _s, _e) in c["m"])
+    first = min((s for (_d, s, _e) in c["m"]), default=0)
+    if profile == "work":
+        if days and days <= WEEKEND:
+            return (0, first)
+        wd = [(s, e) for (d, s, e) in c["m"] if d in WEEKDAYS]
+        good = (all(s >= 16 * 60 for (s, _e) in wd) if when == "evening"
+                else all(e <= 13 * 60 for (_s, e) in wd))
+        return (1 if good else 2, len(days))
+    return (len(days), first)   # study: меньше дней, затем раньше
+
+
+def _gaps(days):
+    """Суммарные «окна» внутри дней (для компактности)."""
+    total = 0
+    for iv in days.values():
+        iv = sorted(iv)
+        total += (iv[-1][1] - iv[0][0]) - sum(e - s for (s, e) in iv)
+    return total
+
+
+def api_plan(auth, profile, when="morning"):
+    """Подбор расписания по ВСЕМ потокам (не только свободным).
+    study — минимум учебных дней (максимум выходных) + компактно;
+    work — максимум суббота/воскресенье, будни только утром/вечером (по выбору).
+    Возвращает предложение с параметрами предмета (можно записаться/следить)."""
+    MAXC = 8
+    cand_lists = []
+    for s, streams in fetch_all_streams(auth, all_subjects(auth)):
+        sp = {"name": s["name"], "curriculum_id": s["curriculum_id"], "icsid": s["icsid"],
+              "subject_id": s["subject_id"], "study_years_id": s["study_years_id"],
+              "period": s["period"], "current_stream_id": s.get("current_stream_id")}
+        cands = []
+        for x in streams:
+            m = _slot_minutes(schedule_slots(x))
+            if not m:
+                continue
+            _st, _cap, free = stream_seats(x)
+            cands.append({"subject": s["name"], "sp": sp, "code": x.get("code"),
+                          "teacher": teacher_name(x), "stream_id": x.get("id"), "free": free,
+                          "current": x.get("id") == s.get("current_stream_id"), "m": m})
+        if cands:
+            cands.sort(key=lambda c: _cand_pref(c, profile, when))
+            cand_lists.append(cands[:MAXC])
+
+    order = sorted(cand_lists, key=len)
+    best = {"score": None}
+    nodes = [0]
+    CAP = 40000
+    deadline = time.time() + 2.5
+
+    def score(chosen):
+        placed = [c for c in chosen if c]
+        unplaced = len(chosen) - len(placed)
+        days = {}
+        for c in placed:
+            for (d, s, e) in c["m"]:
+                days.setdefault(d, []).append((s, e))
+        used = set(days)
+        sc = -100000 * unplaced
+        if profile == "work":
+            wd = used & WEEKDAYS
+            sc -= 3000 * len(wd)
+            for d in wd:
+                for (s, e) in days[d]:
+                    ok = (s >= 16 * 60) if when == "evening" else (e <= 13 * 60)
+                    if not ok:
+                        sc -= 500
+        else:
+            sc -= 3000 * len(used)       # минимум дней -> максимум выходных
+            sc -= _gaps(days) // 15      # затем компактность
+        return sc, unplaced, sorted(used)
+
+    stopped = [False]
+
+    def bt(i, chosen, occupied):
+        nodes[0] += 1
+        if nodes[0] > CAP or time.time() > deadline:
+            stopped[0] = True
+            return
+        if i == len(order):
+            m = score(chosen)
+            if best["score"] is None or m[0] > best["score"]:
+                best.update(score=m[0], chosen=list(chosen), meta=m)
+            return
+        for cand in order[i]:
+            if not _conflict(cand["m"], occupied):
+                bt(i + 1, chosen + [cand], occupied + cand["m"])
+        bt(i + 1, chosen + [None], occupied)
+
+    bt(0, [], [])
+
+    def fmt(m):
+        return sorted(f"{d} {s // 60:02d}:{s % 60:02d}-{e // 60:02d}:{e % 60:02d}"
+                      for (d, s, e) in m)
+
+    assignment = []
+    for i, cand in enumerate(best.get("chosen", [])):
+        if cand:
+            item = {"subject": cand["subject"], "code": cand["code"],
+                    "teacher": cand["teacher"], "stream_id": cand["stream_id"],
+                    "current": cand["current"], "free": cand["free"], "slots": fmt(cand["m"])}
+            item.update(cand["sp"])
+            assignment.append(item)
+        else:
+            assignment.append({"unplaced": True, "subject": order[i][0]["subject"]})
+    _sc, unplaced, days = best.get("meta", (0, 0, []))
+    return {"profile": profile, "when": when, "assignment": assignment, "days": days,
+            "days_off": max(0, 6 - len([d for d in days if d != "SUNDAY"])),
+            "unplaced": unplaced, "capped": stopped[0]}

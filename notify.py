@@ -1,0 +1,397 @@
+"""
+TELEGRAM: отправка сообщений/кнопок, команды бота, действия админа
+(одобрение/блок/рассылка/вайтлист), тексты статусов и обработка апдейтов.
+"""
+
+import json
+import time
+import urllib.parse
+
+import config
+from config import (MAX_USERS_DEFAULT, STATE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+                    WEBAPP_URL, fmt_dur, log, stkey)
+from db import (count_approved, load_targets, setting_get, setting_set, user_get,
+                user_set_status, users_approved_ids, users_list)
+from narxoz import _request, drop_user_auth
+from metrics import metrics_text
+
+_tg_chat_id = TELEGRAM_CHAT_ID
+
+
+def _tg_resolve_chat_id():
+    global _tg_chat_id
+    if not TELEGRAM_BOT_TOKEN or not _tg_chat_id or not str(_tg_chat_id).startswith("@"):
+        return
+    want = str(_tg_chat_id).lstrip("@").lower()
+    try:
+        _, body = _request(
+            "GET", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates")
+        for upd in reversed(json.loads(body).get("result", [])):
+            chat = (upd.get("message") or upd.get("edited_message") or {}).get("chat", {})
+            if str(chat.get("username", "")).lower() == want:
+                _tg_chat_id = str(chat["id"])
+                return
+    except Exception as e:
+        log.warning("getUpdates: %s", e)
+
+
+def notify_user(chat_id, text):
+    log.info("TG[%s]: %s", chat_id, text.replace("\n", " | "))
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body={"chat_id": str(chat_id), "text": text,
+                            "disable_web_page_preview": True})
+    except Exception as e:
+        log.warning("notify_user %s: %s", chat_id, e)
+
+
+def notify(text):
+    notify_user(config.OWNER_ID or _tg_chat_id, text)
+
+
+def tg_api(method, **params):
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    _, body = _request("GET", url)
+    return json.loads(body)
+
+
+def tg_post(method, payload):
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("tg_post %s: %s", method, e)
+
+
+def set_bot_commands():
+    """Регистрирует меню команд в самом боте (кнопка Menu / '/')."""
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    common = [
+        {"command": "app", "description": "Открыть панель: расписание, потоки, планировщик"},
+        {"command": "status", "description": "Мой статус и слежки"},
+        {"command": "help", "description": "Помощь"},
+    ]
+    tg_post("setMyCommands", {"commands": common})
+    if config.OWNER_ID:
+        owner = common + [
+            {"command": "users", "description": "Список пользователей"},
+            {"command": "pending", "description": "Заявки на доступ"},
+            {"command": "add", "description": "Одобрить по @username заранее"},
+            {"command": "metrics", "description": "Мониторинг: сервер, RPS, запросы"},
+            {"command": "broadcast", "description": "Рассылка всем"},
+            {"command": "setmax", "description": "Лимит пользователей"},
+        ]
+        tg_post("setMyCommands",
+                {"commands": owner, "scope": {"type": "chat", "chat_id": int(config.OWNER_ID)}})
+
+
+def tg_answer_callback(cid, text=""):
+    try:
+        tg_api("answerCallbackQuery", callback_query_id=cid, text=text)
+    except Exception:
+        pass
+
+
+def tg_drain():
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        res = tg_api("getUpdates", offset=-1, timeout=0).get("result", [])
+        if res:
+            STATE["tg_offset"] = res[-1]["update_id"] + 1
+    except Exception as e:
+        log.warning("tg_drain: %s", e)
+
+
+def send_app_button(chat_id):
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return
+    if not WEBAPP_URL:
+        notify_user(chat_id, "Мини-апп не настроен (нет WEBAPP_URL).")
+        return
+    payload = {
+        "chat_id": str(chat_id),
+        "text": "🖥 Открой панель управления:",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "Открыть мини-апп", "web_app": {"url": WEBAPP_URL}}]]},
+    }
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("send_app_button: %s", e)
+
+
+def notify_new_request(tg_id, name, username):
+    if not config.OWNER_ID or not TELEGRAM_BOT_TOKEN:
+        return
+    payload = {
+        "chat_id": str(config.OWNER_ID),
+        "text": f"🆕 Запрос доступа:\n{name or '—'} (@{username or '—'})\nid: {tg_id}",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "✅ Одобрить", "callback_data": f"ap:{tg_id}"},
+            {"text": "⛔ Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
+    }
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("notify_new_request: %s", e)
+
+
+# --- admin actions (общие для команд/кнопок/мини-аппа) ---
+
+def admin_approve(tg_id):
+    rec = user_get(tg_id)
+    if not rec:
+        return False, "нет такой заявки"
+    maxu = int(setting_get("max_users", MAX_USERS_DEFAULT))
+    if rec["status"] != "approved" and count_approved() >= maxu:
+        return False, f"лимит юзеров исчерпан ({maxu})"
+    user_set_status(tg_id, "approved")
+    drop_user_auth(tg_id)
+    notify_user(tg_id, "✅ Доступ одобрен! Открой мини-апп заново (/start).")
+    return True, "одобрен"
+
+
+def admin_block(tg_id):
+    if not user_get(tg_id):
+        return False, "нет такого юзера"
+    user_set_status(tg_id, "blocked")
+    drop_user_auth(tg_id)
+    notify_user(tg_id, "⛔ Доступ заблокирован.")
+    return True, "заблокирован"
+
+
+def broadcast(text):
+    ids = set(users_approved_ids())
+    if config.OWNER_ID:
+        ids.add(int(config.OWNER_ID))
+    for uid in ids:
+        notify_user(uid, "📢 " + text)
+    return len(ids)
+
+
+# --- вайтлист по @username (админ добавляет заранее -> авто-одобрение при входе) ---
+
+def preapproved_list():
+    try:
+        return json.loads(setting_get("preapproved", "[]"))
+    except Exception:
+        return []
+
+
+def preapproved_add(u):
+    lst = preapproved_list()
+    if u and u not in lst:
+        lst.append(u)
+        setting_set("preapproved", json.dumps(lst))
+
+
+def preapproved_remove(u):
+    setting_set("preapproved", json.dumps([x for x in preapproved_list() if x != u]))
+
+
+def admin_preapprove(username):
+    u = (username or "").lstrip("@").strip().lower()
+    if not u:
+        return False, "нужен @username"
+    preapproved_add(u)
+    # если такой юзер уже писал боту (pending) — одобряем сразу
+    for rec in users_list():
+        if (rec.get("username") or "").lower() == u and rec["status"] != "approved":
+            ok, msg = admin_approve(rec["tg_id"])
+            if ok:
+                preapproved_remove(u)
+            return ok, f"@{u}: {msg}"
+    return True, f"@{u} в вайтлисте — одобрю автоматически, когда войдёт."
+
+
+def maybe_auto_approve(tg_id, username):
+    """При заявке: если @username в вайтлисте — одобрить и снять из списка."""
+    u = (username or "").lower()
+    if u and u in preapproved_list():
+        ok, _ = admin_approve(tg_id)
+        if ok:
+            preapproved_remove(u)
+        return ok
+    return False
+
+
+def users_text(only_pending=False):
+    us = users_list()
+    if only_pending:
+        us = [u for u in us if u["status"] == "pending"]
+    if not us:
+        return "Пусто."
+    lines = [f"👥 Пользователи ({len(us)}):"]
+    for u in us:
+        who = u.get("name") or u.get("username") or u["tg_id"]
+        lines.append(f"{u['status']} · {who} · id {u['tg_id']}")
+    return "\n".join(lines)
+
+
+def status_text():
+    up = time.time() - STATE["start_time"]
+    lines = ["📊 СТАТУС", f"Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
+             f"Юзеров одобрено: {count_approved()} / {setting_get('max_users', MAX_USERS_DEFAULT)}",
+             f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})", "", "🎯 МОИ ЦЕЛИ:"]
+    for t in load_targets(config.OWNER_ID or 0):
+        mark = "🟢" if t.get("enabled") else "⚪️"
+        mode = "авто" if t.get("auto_register") else "уведомл."
+        st = STATE["target_status"].get(stkey(config.OWNER_ID, t.get("id")), "—")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+    if STATE["last_error"]:
+        lines.append(f"\nПосл. ошибка: {STATE['last_error']}")
+    return "\n".join(lines)
+
+
+def stats_text():
+    up = time.time() - STATE["start_time"]
+    rate = STATE["checks"] / (up / 60) if up > 0 else 0
+    return "\n".join([
+        "📈 АНАЛИТИКА",
+        f"Всего проверок: {STATE['checks']} | темп {rate:.1f}/мин",
+        f"Юзеров: всего {len(users_list())}, одобрено {count_approved()}",
+        f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
+        f"Аптайм: {fmt_dur(up)}",
+    ])
+
+
+def user_status_text(tg_id, status):
+    """Короткий статус для обычного юзера (без сети)."""
+    if status != "approved":
+        return {
+            "pending": "⏳ Заявка на рассмотрении — жди одобрения владельца.",
+            "blocked": "⛔ Доступ заблокирован.",
+            "none": "Нет доступа. Открой /app и отправь заявку (логин+пароль Narxoz).",
+        }.get(status, "—")
+    ts = load_targets(tg_id)
+    if not ts:
+        return "✅ Доступ есть. Слежек пока нет — добавь во вкладке «Предметы» (/app)."
+    lines = ["✅ Твои слежки:"]
+    for t in ts:
+        mark = "🟢" if t.get("enabled") else "⚪️"
+        mode = "авто" if t.get("auto_register") else "уведомл."
+        st = STATE["target_status"].get(stkey(tg_id, t.get("id")), "—")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+    return "\n".join(lines)
+
+
+def poll_commands():
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        data = tg_api("getUpdates", offset=STATE["tg_offset"], timeout=0)
+    except Exception as e:
+        log.debug("getUpdates: %s", e)
+        return
+    for upd in data.get("result", []):
+        STATE["tg_offset"] = upd["update_id"] + 1
+        try:
+            _handle_update(upd)
+        except Exception as e:
+            log.warning("update handle: %s", e)
+
+
+def _handle_update(upd):
+    is_owner = lambda i: config.OWNER_ID and str(i) == str(config.OWNER_ID)
+
+    cq = upd.get("callback_query")
+    if cq:
+        frm = str((cq.get("from") or {}).get("id"))
+        d = cq.get("data", "")
+        if is_owner(frm) and (d.startswith("ap:") or d.startswith("bl:")):
+            tid = d.split(":", 1)[1]
+            ok, msg = admin_approve(tid) if d.startswith("ap:") else admin_block(tid)
+            tg_answer_callback(cq.get("id"), msg)
+            notify(f"{'✅' if ok else '⚠️'} {tid}: {msg}")
+        else:
+            tg_answer_callback(cq.get("id"), "нет прав")
+        return
+
+    msg = upd.get("message") or upd.get("edited_message") or {}
+    sender = str((msg.get("from") or {}).get("id") or (msg.get("chat") or {}).get("id"))
+    text = (msg.get("text") or "").strip()
+    if not text.startswith("/"):
+        return
+    cmd = text.split()[0].lstrip("/").split("@")[0].lower()
+    arg = text.split(" ", 1)[1].strip() if " " in text else ""
+
+    if cmd in ("start", "app"):
+        if cmd == "start":
+            notify_user(sender, "👋 Привет! Это бот записи на потоки Narxoz.\n"
+                                "Открой панель кнопкой ниже. /help — команды.")
+        send_app_button(sender)
+        return
+    if not is_owner(sender):
+        rec = user_get(sender)
+        status = rec["status"] if rec else "none"
+        if cmd == "status":
+            notify_user(sender, user_status_text(sender, status))
+        elif cmd == "help":
+            notify_user(sender,
+                "📖 ГАЙД\n"
+                "/app — открыть панель. Внутри:\n"
+                "• Предметы — потоки предмета (препод, места). Записаться / Авто-запись / Уведомлять. "
+                "🟢 текущий поток, 🔴 конфликт по времени (записаться нельзя).\n"
+                "• Моё расписание — календарь или список; тап по паре = детали + отмена.\n"
+                "• Планировщик — сжатое расписание (Учёба) или максимум выходных/утро-вечер (Работа).\n"
+                "• Цели — слежки: «Авто» запишет само, «Уведомл.» просто пришлёт.\n\n"
+                "Команды: /app /status /help\n"
+                + ("Доступ активен ✅" if status == "approved"
+                   else "Пока нет доступа: открой /app и отправь заявку (логин+пароль Narxoz)."))
+        else:
+            send_app_button(sender)
+        return
+
+    # ---- команды владельца ----
+    if cmd == "status":
+        notify(status_text())
+    elif cmd == "stats":
+        notify(stats_text())
+    elif cmd in ("metrics", "server"):
+        notify(metrics_text())
+    elif cmd in ("users", "pending"):
+        notify(users_text(only_pending=(cmd == "pending")))
+    elif cmd == "broadcast":
+        notify(f"Отправлено {broadcast(arg)} юзерам." if arg else "Использование: /broadcast текст")
+    elif cmd == "setmax":
+        if arg.isdigit():
+            setting_set("max_users", arg)
+            notify(f"Лимит юзеров: {arg}")
+        else:
+            notify("Использование: /setmax N")
+    elif cmd == "add":
+        if arg:
+            _ok, m = admin_preapprove(arg)
+            notify(m)
+        else:
+            notify("Использование: /add @username — заранее одобрить по нику")
+    elif cmd == "approve":
+        ok, m = admin_approve(arg) if arg.isdigit() else (False, "id?")
+        notify(f"{arg}: {m}")
+    elif cmd == "block":
+        ok, m = admin_block(arg) if arg.isdigit() else (False, "id?")
+        notify(f"{arg}: {m}")
+    elif cmd == "help":
+        notify("Владелец:\n/app — мини-апп\n/status /stats\n/metrics — сервер и запросы\n"
+               "/users /pending\n/add @username — одобрить по нику заранее\n"
+               "/approve <id> /block <id>\n/broadcast <текст>\n/setmax <N>")
+    else:
+        notify(f"Неизвестная команда: /{cmd}")
+
+
+def wait(seconds):
+    end = time.time() + seconds
+    while True:
+        poll_commands()
+        remain = end - time.time()
+        if remain <= 0:
+            return
+        time.sleep(min(2.0, remain))

@@ -1,0 +1,214 @@
+"""
+Ядро: конфиг (.env), константы, логирование, шифрование (Fernet),
+общий пул потоков, разделяемое runtime-состояние и мелкие утилиты.
+Ниже всех остальных модулей — импортируется всеми, сам не импортирует их.
+"""
+
+import base64
+import logging
+import os
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+try:
+    from cryptography.fernet import Fernet
+except Exception:  # библиотека может отсутствовать локально — деградируем аккуратно
+    Fernet = None
+
+# ============================================================
+# .env + CONFIG
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def load_dotenv(path: Path):
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_dotenv(BASE_DIR / ".env")
+
+
+def env(name, default=None):
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
+
+
+BASE_URL = env("NARXOZ_BASE_URL", "https://du.narxoz.kz")
+
+USERNAME = env("NARXOZ_USERNAME")           # учётка владельца (админа)
+PASSWORD = env("NARXOZ_PASSWORD")
+
+TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", "@dake_ku")
+ADMIN_ID = env("ADMIN_ID")                   # можно задать явно; иначе — из chat_id
+
+# --- Дефолтная (хардкодная) цель владельца ---
+TARGET_SUBJECT = env("TARGET_SUBJECT", "Модели аутентификации и безопасности")
+TARGET_CODE = env("TARGET_CODE", "CYB4002-ENG-8")
+TARGET_TEACHER = env("TARGET_TEACHER", "Абдуллаев Алишер Анварулы")
+TARGET_DAY = env("TARGET_DAY", "SATURDAY")
+TARGET_TIMES = env("TARGET_TIMES", "11:00-12:15,12:30-13:45")
+TARGET_ROOM = env("TARGET_ROOM", "503")
+TARGET_BUILDING = env("TARGET_BUILDING", "Главный учебный корпус")
+
+SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
+    "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
+)
+
+CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
+HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
+USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между юзерами в цикле
+NEWSTREAM_SCAN = float(env("NEWSTREAM_SCAN", "180"))  # как часто сканить новые потоки, сек
+MAX_USERS_DEFAULT = env("MAX_USERS", "20")
+CACHE_TTL = float(env("CACHE_TTL", "60"))
+
+WEBAPP_URL = env("WEBAPP_URL")
+HTTP_PORT = int(env("HTTP_PORT", "8080"))
+
+DATA_DIR = Path(env("DATA_DIR", str(BASE_DIR / "data")))
+TARGETS_FILE = DATA_DIR / "targets.json"     # legacy — импортируется в БД
+DB_PATH = DATA_DIR / "bot.db"
+
+LOG_DIR = BASE_DIR / "logs"
+for _d in (DATA_DIR, LOG_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
+# ============================================================
+# LOGGING
+# ============================================================
+
+_handlers = [logging.StreamHandler(sys.stdout)]
+try:
+    _handlers.append(logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"))
+except OSError:
+    pass
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-7s | %(message)s",
+    handlers=_handlers,
+)
+log = logging.getLogger("narxoz")
+if len(_handlers) == 1:
+    log.warning("Файловый лог недоступен — только stdout.")
+
+
+# ============================================================
+# CRYPTO (Fernet) — шифрование паролей Narxoz в БД
+# ============================================================
+
+def _resolve_fernet_key():
+    """Ключ шифрования: приоритет — сохранённый в томе (стабилен между деплоями);
+    иначе env FERNET_KEY или свежесгенерированный, и сохраняем его в том."""
+    kf = DATA_DIR / "fernet.key"
+    try:
+        if kf.exists():
+            return kf.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    key = env("FERNET_KEY") or base64.urlsafe_b64encode(os.urandom(32)).decode()
+    try:
+        kf.write_text(key, encoding="utf-8")
+    except OSError as e:
+        log.warning("Не смог сохранить fernet.key в том (%s) — ключ не переживёт рестарт.", e)
+    return key
+
+
+_fernet = None
+if Fernet:
+    try:
+        _fernet = Fernet(_resolve_fernet_key().encode())
+        log.info("Шифрование паролей: включено.")
+    except Exception as e:
+        log.error("Fernet init не удался (%s) — пароли будут в открытом виде!", e)
+if not _fernet:
+    log.warning("Шифрование выключено (нет cryptography) — деградация в plain.")
+
+
+def enc(s):
+    if not s:
+        return s
+    return _fernet.encrypt(s.encode()).decode() if _fernet else "plain:" + s
+
+
+def dec(s):
+    if not s:
+        return s
+    if s.startswith("plain:"):
+        return s[6:]
+    if _fernet:
+        try:
+            return _fernet.decrypt(s.encode()).decode()
+        except Exception:
+            return ""
+    return s
+
+
+# ============================================================
+# ОБЩИЙ ПУЛ ПОТОКОВ
+# ============================================================
+
+_pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "8")))
+
+
+# ============================================================
+# RUNTIME STATE (мутируется на месте; AUTH/OWNER_ID пере-присваиваются в main)
+# ============================================================
+
+AUTH = None       # владелец (env-учётка) — устанавливается в main()
+OWNER_ID = None   # числовой Telegram id владельца — устанавливается в main()
+
+STATE = {
+    "start_time": time.time(),
+    "checks": 0,
+    "errors_total": 0,
+    "consec_errors": 0,
+    "last_check_time": 0,
+    "last_error": "",
+    "tg_offset": 0,
+    "target_status": {},   # "tg_id:target_id" -> строка
+}
+NOTIFIED = set()           # "tg_id:target_id" — уже слали «есть место»
+NOTIFIED_CONF = set()      # "tg_id:target_id" — уже слали «место есть, но конфликт»
+STREAM_SEEN = {}           # (tg_id, subject_id) -> set(stream_id) — какие потоки уже видели
+SLOT_SIG = {}              # (tg_id, stream_id) -> число пар (для детекта добавленных пар)
+NNS_LAST = {}              # tg_id -> ts последнего скана новых потоков
+AUTH_FAIL = {}             # tg_id -> (until_ts, notified) — кулдаун при неверных кредах
+
+
+# ============================================================
+# УТИЛИТЫ
+# ============================================================
+
+def stkey(tg_id, tid):
+    return f"{tg_id}:{tid}"
+
+
+def fmt_dur(sec):
+    sec = int(sec)
+    h, m, s = sec // 3600, (sec % 3600) // 60, sec % 60
+    if h:
+        return f"{h}ч {m}м"
+    if m:
+        return f"{m}м {s}с"
+    return f"{s}с"
+
+
+def norm(s):
+    if s is None:
+        return ""
+    return re.sub(r"\s+", " ", str(s).replace(" ", " ")).strip().lower()

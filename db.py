@@ -1,0 +1,209 @@
+"""СЛОЙ ДАННЫХ: SQLite + миграции, пользователи, настройки, цели-слежки."""
+
+import json
+import sqlite3
+import threading
+import time
+
+from config import DB_PATH, log
+
+_db_lock = threading.Lock()
+
+MIGRATIONS = [
+    # v1 — начальная схема
+    """
+    CREATE TABLE IF NOT EXISTS users(
+        tg_id INTEGER PRIMARY KEY,
+        username TEXT, name TEXT,
+        narxoz_username TEXT, narxoz_password_enc TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER, approved_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS targets(
+        id TEXT PRIMARY KEY, tg_id INTEGER NOT NULL, data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_targets_tg ON targets(tg_id);
+    """,
+]
+
+
+def _db():
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def migrate():
+    with _db_lock:
+        conn = _db()
+        try:
+            v = conn.execute("PRAGMA user_version").fetchone()[0]
+            for i in range(v, len(MIGRATIONS)):
+                conn.executescript(MIGRATIONS[i])
+                conn.execute(f"PRAGMA user_version={i + 1}")
+                conn.commit()
+                log.info("DB миграция -> v%d", i + 1)
+        finally:
+            conn.close()
+
+
+def setting_get(key, default=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else default
+        finally:
+            conn.close()
+
+
+def setting_set(key, value):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (key, str(value)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def user_get(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT * FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def user_upsert_request(tg_id, username, name, narxoz_username, pwd_enc):
+    with _db_lock:
+        conn = _db()
+        try:
+            ex = conn.execute("SELECT tg_id FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
+            if ex:
+                conn.execute("UPDATE users SET username=?,name=?,narxoz_username=?,"
+                             "narxoz_password_enc=? WHERE tg_id=?",
+                             (username, name, narxoz_username, pwd_enc, int(tg_id)))
+            else:
+                conn.execute("INSERT INTO users(tg_id,username,name,narxoz_username,"
+                             "narxoz_password_enc,status,created_at) "
+                             "VALUES(?,?,?,?,?,'pending',?)",
+                             (int(tg_id), username, name, narxoz_username, pwd_enc,
+                              int(time.time())))
+            conn.commit()
+        finally:
+            conn.close()
+    return user_get(tg_id)
+
+
+def user_set_status(tg_id, status):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("UPDATE users SET status=?, approved_at=? WHERE tg_id=?",
+                         (status, int(time.time()) if status == "approved" else None,
+                          int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def user_delete(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("DELETE FROM users WHERE tg_id=?", (int(tg_id),))
+            conn.execute("DELETE FROM targets WHERE tg_id=?", (int(tg_id),))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def users_list():
+    with _db_lock:
+        conn = _db()
+        try:
+            return [dict(r) for r in
+                    conn.execute("SELECT tg_id,username,name,status,created_at,approved_at "
+                                 "FROM users ORDER BY created_at DESC").fetchall()]
+        finally:
+            conn.close()
+
+
+def users_approved_ids():
+    with _db_lock:
+        conn = _db()
+        try:
+            return [r["tg_id"] for r in
+                    conn.execute("SELECT tg_id FROM users WHERE status='approved'").fetchall()]
+        finally:
+            conn.close()
+
+
+def count_approved():
+    with _db_lock:
+        conn = _db()
+        try:
+            return conn.execute("SELECT COUNT(*) c FROM users WHERE status='approved'"
+                                ).fetchone()["c"]
+        finally:
+            conn.close()
+
+
+# --- targets (per tg_id) ---
+
+def load_targets(tg_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            return [json.loads(r["data"]) for r in
+                    conn.execute("SELECT data FROM targets WHERE tg_id=? ORDER BY rowid",
+                                 (int(tg_id),)).fetchall()]
+        finally:
+            conn.close()
+
+
+def upsert_target(tg_id, target):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("INSERT INTO targets(id,tg_id,data) VALUES(?,?,?) "
+                         "ON CONFLICT(id) DO UPDATE SET data=excluded.data, tg_id=excluded.tg_id",
+                         (target["id"], int(tg_id), json.dumps(target, ensure_ascii=False)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def set_target_field(tg_id, tid, **fields):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT data FROM targets WHERE id=? AND tg_id=?",
+                               (tid, int(tg_id))).fetchone()
+            if not row:
+                return
+            t = json.loads(row["data"])
+            t.update(fields)
+            conn.execute("UPDATE targets SET data=? WHERE id=?",
+                         (json.dumps(t, ensure_ascii=False), tid))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def delete_target(tg_id, tid):
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("DELETE FROM targets WHERE id=? AND tg_id=?", (tid, int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
