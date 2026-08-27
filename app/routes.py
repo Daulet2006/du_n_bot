@@ -1,6 +1,7 @@
 """РОУТЫ: HTTP-обработчик мини-аппа (GET/POST) + запуск сервера."""
 
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -22,6 +23,8 @@ from metrics import record_request, request_stats, server_metrics
 from services import (_slot_minutes, _throttle_hit, api_my, api_plan, api_streams,
                       conflict_names, nns_enabled, nns_set, user_busy,
                       verify_init_data)
+
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -86,7 +89,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/me":
                 out = {"status": ctx["status"], "admin": ctx["admin"],
                        "name": ctx["user"].get("first_name"),
-                       "notify_new_streams": nns_enabled(ctx["tg_id"])}
+                       "notify_new_streams": nns_enabled(ctx["tg_id"]),
+                       "acad_start": setting_get("acad_start", ""),
+                       "acad_end": setting_get("acad_end", "")}
                 if ctx["admin"]:
                     out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
                     out["approved"] = count_approved()
@@ -201,6 +206,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": ok, "message": m})
                 if u.path == "/api/admin/preapprove_remove":
                     preapproved_remove((body.get("username", "")).lstrip("@").strip().lower())
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/admin/calendar":
+                    # начало/конец семестра (ISO YYYY-MM-DD или пусто = очистить)
+                    s = (body.get("start") or "").strip()[:10]
+                    e = (body.get("end") or "").strip()[:10]
+                    if (s and not _ISO_DATE.match(s)) or (e and not _ISO_DATE.match(e)):
+                        return self._send(400, {"error": "bad_date"})
+                    setting_set("acad_start", s)
+                    setting_set("acad_end", e)
                     return self._send(200, {"ok": True})
 
             # ---- всё остальное: только approved ----

@@ -210,22 +210,17 @@
   .cal-ev .et{font-weight:700;opacity:.92}
   .cal-ev .en{font-weight:700;margin-top:1px}
   .cal-ev .er{opacity:.72;margin-top:1px}
-  /* ===== month calendar ===== */
-  .month{margin:16px 0 4px}
-  .month h4{font-size:14px;font-weight:750;margin:0 2px 8px;letter-spacing:-.01em}
-  .mgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
-  .mhh{font-size:10px;font-weight:700;color:var(--text-2);text-align:center;padding:2px 0}
-  .mcell{min-height:44px;border:1px solid var(--line);border-radius:9px;padding:3px 4px;background:var(--surface);
-    display:flex;flex-direction:column;gap:3px}
-  .mcell.has{cursor:pointer;background:var(--surface-2)}
-  .mcell.has:active{transform:scale(.97)}
-  .mcell.blank{border:none;background:none}
-  .mcell.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-  .mcell .dn{font-size:11px;font-weight:600;color:var(--text-2);line-height:1}
-  .mcell.today .dn{color:var(--accent)}
-  .mdots{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+  /* ===== month calendar (пагинация по месяцам) ===== */
+  .cal-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 2px 12px}
+  .cal-nav .m-title{font-size:15px;font-weight:750;letter-spacing:-.01em}
+  .cal-nav button{min-width:44px}
+  .mc-d{position:relative}
+  .mc-d.has{cursor:pointer;background:var(--surface-2)}
+  .mc-d.has:active{transform:scale(.95)}
+  .mc-d.out{color:var(--hint);opacity:.5}
+  .mdots{display:flex;justify-content:center;gap:2px;margin-top:3px;min-height:6px}
   .mdot{width:6px;height:6px;border-radius:50%;flex:none}
-  .mcell .mn{font-size:9px;color:var(--hint);font-weight:700}
+  .mdots .mn{font-size:8.5px;font-weight:700;color:var(--hint);line-height:6px}
   /* ===== modal ===== */
   .modal-bg{position:fixed;inset:0;background:rgba(8,10,16,.58);backdrop-filter:blur(5px);display:flex;align-items:flex-end;justify-content:center;z-index:50}
   .modal{background:var(--bg);width:100%;max-width:520px;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:20px 16px 30px;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);animation:up .24s cubic-bezier(.2,.7,.2,1)}
@@ -655,31 +650,36 @@ function renderDayList(reg){
       <div class="arr">›</div></div>`).join('')}`;});
   return grid||'<div class="empty">Расписание пустое.</div>';
 }
-// --- месяц: 4 месяца вперёд, дни с парами кликабельны ---
-function renderMonths(reg){
+// --- месяц: один месяц с пагинацией; уроки только в рамках акад. календаря ---
+let CAL_OFFSET=0;   // 0 = текущий месяц
+const acadStart=()=>ME.acad_start?new Date(ME.acad_start+'T00:00:00'):null;
+const acadEnd=()=>ME.acad_end?new Date(ME.acad_end+'T23:59:59'):null;
+const inAcad=dt=>{const s=acadStart(),e=acadEnd();return (!s||dt>=s)&&(!e||dt<=e);};
+function calShift(d){CAL_OFFSET+=d;const el=document.getElementById('my-sched');if(el)el.innerHTML=renderMonth(MY_ITEMS);}
+function renderMonth(reg){
   const evs=slotsOf(reg);
   if(!evs.length)return '<div class="empty">Расписание пустое. Запишись на потоки — появятся в календаре.</div>';
   const now=new Date();
-  let html='<div class="muted" style="margin:2px 2px 6px">📅 Пары повторяются каждую неделю. Тапни день — покажу пары этого дня.</div>';
-  for(let k=0;k<4;k++)html+=renderMonthGrid(new Date(now.getFullYear(),now.getMonth()+k,1),evs,now);
-  return html;
-}
-function renderMonthGrid(base,evs,now){
-  const y=base.getFullYear(),m=base.getMonth();
+  const base=new Date(now.getFullYear(),now.getMonth()+CAL_OFFSET,1),y=base.getFullYear(),m=base.getMonth();
   const first=(new Date(y,m,1).getDay()+6)%7, dim=new Date(y,m+1,0).getDate();
-  let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="mhh">${d}</div>`).join('');
-  for(let i=0;i<first;i++)cells+='<div class="mcell blank"></div>';
+  let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="mc-h">${d}</div>`).join('');
+  for(let i=0;i<first;i++)cells+='<div></div>';
   for(let d=1;d<=dim;d++){
-    const code=DAYS[(new Date(y,m,d).getDay()+6)%7][0];
-    const de=evs.filter(e=>e.day===code);
-    const subs=[...new Set(de.map(e=>e.name))];
-    const isToday=y===now.getFullYear()&&m===now.getMonth()&&d===now.getDate();
-    const dots=subs.slice(0,5).map(n=>`<span class="mdot" style="background:hsl(${colorFor(n)},70%,52%)"></span>`).join('')
-      +(subs.length>5?`<span class="mn">+${subs.length-5}</span>`:'');
-    cells+=`<div class="mcell${de.length?' has':''}${isToday?' today':''}"${de.length?` onclick="showDay(${y},${m},${d})"`:''}>
-      <div class="dn">${d}</div><div class="mdots">${dots}</div></div>`;
+    const dt=new Date(y,m,d),code=DAYS[(dt.getDay()+6)%7][0];
+    const isToday=dt.toDateString()===now.toDateString();
+    const ok=inAcad(dt);
+    const subs=ok?[...new Set(evs.filter(e=>e.day===code).map(e=>e.name))]:[];
+    const dots=subs.slice(0,4).map(n=>`<span class="mdot" style="background:hsl(${colorFor(n)},70%,52%)"></span>`).join('')
+      +(subs.length>4?`<span class="mn">+${subs.length-4}</span>`:'');
+    cells+=`<div class="mc-d${subs.length?' has':''}${isToday?' today':''}${ok?'':' out'}"${subs.length?` onclick="showDay(${y},${m},${d})"`:''}>${d}
+      <div class="mdots">${dots}</div></div>`;
   }
-  return `<div class="month"><h4>${MONTHS[m]} ${y}</h4><div class="mgrid">${cells}</div></div>`;
+  const acad=(ME.acad_start||ME.acad_end)?`<div class="muted" style="margin:8px 2px 0;font-size:12px">📚 Семестр: ${ME.acad_start||'…'} — ${ME.acad_end||'…'}</div>`:'';
+  return `<div class="cal-nav">
+      <button class="act ghost" onclick="calShift(-1)" ${CAL_OFFSET<=0?'disabled':''}>←</button>
+      <div class="m-title">${MONTHS[m]} ${y}</div>
+      <button class="act ghost" onclick="calShift(1)">→</button></div>
+    <div class="card" style="padding:12px"><div class="mc">${cells}</div>${acad}</div>`;
 }
 function showDay(y,m,d){
   const date=new Date(y,m,d),code=DAYS[(date.getDay()+6)%7][0];
@@ -716,7 +716,7 @@ function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
       <button class="act ${MY_VIEW==='list'?'primary':'ghost'}" onclick="setMyView('list')">📄 По дням</button></div>
     <div id="my-sched"></div>`;
   document.getElementById('my-sched').innerHTML=
-    MY_VIEW==='month'?renderMonths(reg):MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
+    MY_VIEW==='month'?renderMonth(reg):MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
 });}
 
 // ---------- PLAN ----------
@@ -845,7 +845,16 @@ function renderAdmin(){
       <textarea id="ad-bc" rows="4" placeholder="Текст обновления… (или выбери готовый шаблон выше)"></textarea>
       <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>`;
   } else {
-    sb.innerHTML=`<div class="section"><h3>⚙️ Лимит пользователей</h3></div>
+    const over=ME.acad_end&&new Date(ME.acad_end+'T23:59:59')<new Date();
+    sb.innerHTML=`<div class="section"><h3>📅 Академический календарь</h3><div class="sub">Начало и конец семестра — уроки показываются только между этими датами</div></div>
+      <div class="card">
+        <label class="f">Начало семестра<input id="ac-start" type="date" value="${esc(ME.acad_start||'')}"></label>
+        <label class="f">Конец семестра<input id="ac-end" type="date" value="${esc(ME.acad_end||'')}"></label>
+        <div class="acts" style="margin:0">
+          <button class="act primary" onclick="saveCalendar()">Сохранить</button>
+          ${(ME.acad_start||ME.acad_end)?`<button class="act danger" onclick="delCalendar()">Удалить</button>`:''}</div>
+        ${over?'<div class="muted" style="margin-top:8px">⏹ Семестр завершён — уроки больше не показываются. Можно удалить.</div>':''}</div>
+      <div class="section"><h3>⚙️ Лимит пользователей</h3></div>
       <div class="card"><label class="f">Максимум одобренных<input id="ad-max" type="number" value="${d.max_users}"></label>
         <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
         <div class="muted" style="margin-top:6px">Сейчас одобрено: ${d.approved} / ${d.max_users}</div></div>
@@ -907,6 +916,11 @@ async function refreshMetrics(){const el=document.getElementById('metrics-box');
   try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;showMetrics(LAST_METRICS);}
   catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
+async function saveCalendar(){const s=document.getElementById('ac-start').value,e=document.getElementById('ac-end').value;
+  if(s&&e&&s>e)return toast('Начало позже конца');
+  try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:s,end:e})});ME.acad_start=s;ME.acad_end=e;store.clearApi();toast('📅 Календарь сохранён');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
+async function delCalendar(){if(!(await confirmAsync('Удалить академический календарь? Уроки перестанут ограничиваться датами.')))return;
+  try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:'',end:''})});ME.acad_start='';ME.acad_end='';store.clearApi();toast('Удалено');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
 async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
   try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
 async function rmUser(u){try{await api('/api/admin/preapprove_remove',{method:'POST',body:JSON.stringify({username:u})});toast('Убран');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
