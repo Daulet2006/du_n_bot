@@ -4,8 +4,11 @@ TELEGRAM: отправка сообщений/кнопок, команды бо�
 """
 
 import json
+import threading
 import time
 import urllib.parse
+import urllib.request
+import uuid
 
 import config
 from config import (MAX_USERS_DEFAULT, STATE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
@@ -35,7 +38,28 @@ def _tg_resolve_chat_id():
         log.warning("getUpdates: %s", e)
 
 
-def notify_user(chat_id, text):
+_sent = {}                 # (chat_id, hash) -> ts последней отправки
+_sent_lock = threading.Lock()
+DEDUP_WINDOW = 600         # одинаковый текст одному юзеру — не чаще раза в 10 мин
+
+
+def _is_dup(chat_id, text):
+    """Несколько целей на один поток шлют идентичный текст — схлопываем в одно."""
+    key = (str(chat_id), hash(text))
+    now = time.time()
+    with _sent_lock:
+        if now - _sent.get(key, 0) < DEDUP_WINDOW:
+            return True
+        _sent[key] = now
+        if len(_sent) > 4000:
+            for k in [k for k, ts in _sent.items() if now - ts > DEDUP_WINDOW]:
+                _sent.pop(k, None)
+    return False
+
+
+def notify_user(chat_id, text, dedup=True):
+    if dedup and _is_dup(chat_id, text):
+        return
     log.info("TG[%s]: %s", chat_id, text.replace("\n", " | "))
     if not TELEGRAM_BOT_TOKEN or not chat_id:
         return
@@ -49,6 +73,31 @@ def notify_user(chat_id, text):
 
 def notify(text):
     notify_user(config.OWNER_ID or _tg_chat_id, text)
+
+
+def tg_send_document(chat_id, filename, data, caption=""):
+    """multipart/form-data вручную — ради одного файла тащить requests незачем."""
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return False
+    crlf = "\r\n"
+    b = "----narxoz" + uuid.uuid4().hex
+    head = []
+    for k, v in (("chat_id", str(chat_id)), ("caption", caption)):
+        head.append(f'--{b}{crlf}Content-Disposition: form-data; name="{k}"'
+                    f"{crlf}{crlf}{v}{crlf}")
+    head.append(f'--{b}{crlf}Content-Disposition: form-data; name="document"; '
+                f'filename="{filename}"{crlf}'
+                f"Content-Type: application/octet-stream{crlf}{crlf}")
+    body = "".join(head).encode("utf-8") + data + f"{crlf}--{b}--{crlf}".encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument", data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={b}"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status == 200
+    except Exception as e:
+        log.warning("sendDocument: %s", e)
+        return False
 
 
 def tg_api(method, **params):
@@ -173,7 +222,7 @@ def broadcast(text):
     if config.OWNER_ID:
         ids.add(int(config.OWNER_ID))
     for uid in ids:
-        notify_user(uid, "📢 " + text)
+        notify_user(uid, "📢 " + text, dedup=False)   # один текст всем — это норма
     return len(ids)
 
 

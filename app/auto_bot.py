@@ -25,13 +25,39 @@ import config
 import notify as notify_mod
 from config import (ADMIN_ID, AUTH_FAIL, CHECK_INTERVAL, HTTP_PORT, PASSWORD, STATE,
                     TARGETS_FILE, USER_PAUSE, USERNAME, WEBAPP_URL, _fernet, log)
-from db import load_targets, migrate, setting_get, upsert_target, users_approved_ids
+from db import (backup, load_targets, migrate, setting_get, upsert_target,
+                users_approved_ids)
 from metrics import request_stats, server_metrics
 from narxoz import ApiError, Auth, drop_user_auth, get_auth_for
 from notify import (notify, notify_user, set_bot_commands, tg_drain,
-                    _tg_resolve_chat_id, wait)
+                    tg_send_document, _tg_resolve_chat_id, wait)
 from routes import start_http_server
-from services import feat_on, prefetch_targets, process_target, scan_new_streams
+from services import (feat_on, prefetch_targets, process_target, reminders_tick,
+                      scan_new_streams)
+
+
+def reminders_loop():
+    """Раз в минуту: «через 15 мин пара». Расписание берём из отдельного
+    получасового кэша, так что на Narxoz это не добавляет нагрузки."""
+    while True:
+        time.sleep(60)
+        try:
+            reminders_tick(monitored_user_ids(), get_auth_for)
+        except Exception as e:
+            log.warning("reminders_loop: %s", e)
+
+
+def backup_daily():
+    """Ежедневная копия БД в том + файл владельцу в Telegram (офф-сайт копия)."""
+    while True:
+        time.sleep(86400)
+        try:
+            path = backup()
+            if setting_get("backup_to_tg", "1") != "0" and path:
+                tg_send_document(config.OWNER_ID, path.name, path.read_bytes(),
+                                 caption="🗄 Ежедневный бэкап БД")
+        except Exception as e:
+            log.warning("backup_daily: %s", e)
 
 
 def metrics_hourly():
@@ -102,6 +128,8 @@ def main():
     set_bot_commands()
     start_http_server()
     threading.Thread(target=metrics_hourly, daemon=True).start()
+    threading.Thread(target=reminders_loop, daemon=True).start()
+    threading.Thread(target=backup_daily, daemon=True).start()
 
     notify("🤖 Бот запущен (мультиюзер).\nВладелец: /app /status /users /broadcast /setmax /help")
 

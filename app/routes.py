@@ -11,18 +11,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import config
 from config import (BASE_DIR, HTTP_PORT, MAX_USERS_DEFAULT, NOTIFIED, NOTIFIED_CONF,
                     STATE, enc, fmt_dur, log, stkey)
-from db import (count_approved, delete_target, load_targets, set_target_field,
+from db import (backup, count_approved, delete_target, load_targets, set_target_field,
                 setting_get, setting_set, upsert_target, user_delete, user_get,
                 user_upsert_request, users_list)
 from narxoz import (ApiError, Auth, all_subjects, cache_clear, drop_user_auth,
                     fetch_streams, get_auth_for, grab_stream, schedule_slots, unselect)
 from notify import (admin_approve, admin_block, admin_preapprove, broadcast,
+                    tg_send_document,
                     maybe_auto_approve, notify_new_request, notify_user,
                     preapproved_list, preapproved_remove)
 from metrics import record_request, request_stats, server_metrics
 from services import (FEATURES, _slot_minutes, _throttle_hit, api_my, api_plan,
                       api_streams, conflict_names, feats_get, feats_set, nns_enabled,
-                      nns_set, user_busy, verify_init_data)
+                      nns_set, remind_enabled, remind_set, user_busy, verify_init_data)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -90,6 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = {"status": ctx["status"], "admin": ctx["admin"], "tg_id": ctx["tg_id"],
                        "name": ctx["user"].get("first_name"),
                        "notify_new_streams": nns_enabled(ctx["tg_id"]),
+                       "remind": remind_enabled(ctx["tg_id"]),
                        "acad_start": setting_get("acad_start", ""),
                        "acad_end": setting_get("acad_end", ""),
                        "reg_closed": config.REG_CLOSED}
@@ -128,7 +130,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"items": api_my(auth)})
             if u.path == "/api/plan":
                 return self._send(200, api_plan(auth, q.get("profile", ["study"])[0],
-                                                q.get("when", ["morning"])[0]))
+                                                q.get("when", ["morning"])[0],
+                                                q.get("teacher", [""])[0][:60],
+                                                q.get("avoid_days", [""])[0][:60]))
             if u.path == "/api/targets":
                 return self._send(200, {"targets": load_targets(ctx["tg_id"]),
                                         "status": STATE["target_status"],
@@ -212,6 +216,11 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/admin/preapprove_remove":
                     preapproved_remove((body.get("username", "")).lstrip("@").strip().lower())
                     return self._send(200, {"ok": True})
+                if u.path == "/api/admin/backup":
+                    path = backup()
+                    ok = tg_send_document(config.OWNER_ID, path.name, path.read_bytes(),
+                                          caption="🗄 Бэкап БД по запросу")
+                    return self._send(200, {"ok": True, "file": path.name, "sent": ok})
                 if u.path == "/api/admin/features":
                     # tg_id отсутствует/пусто -> глобальные флаги, иначе персональные
                     target = body.get("tg_id")
@@ -296,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/settings":
                 if "notify_new_streams" in body:
                     nns_set(tg_id, bool(body["notify_new_streams"]))
+                if "remind" in body:
+                    remind_set(tg_id, bool(body["remind"]))
                 return self._send(200, {"ok": True})
         except ApiError as e:
             if e.status in (400, 401, 403, 404):   # креды на сайте изменились/протухли

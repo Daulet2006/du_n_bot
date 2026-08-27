@@ -519,6 +519,34 @@ function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
       <div class="muted" style="margin-top:3px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}${WATCHED_SUBJ.has(s.subject_id)?' <span class="badge b-violet">🎯 слежу</span>':''}</div></div><div class="chev">▶</div></div>
     <div class="streams" id="st-${i}" hidden></div></div>`).join('');
 });}
+let CHAIN={};   // subjIndex -> [{stream_id,stream_code}] — набранная цепочка приоритетов
+function chainOf(i){return CHAIN[i]||(CHAIN[i]=[]);}
+function inChain(i,id){return chainOf(i).some(c=>c.stream_id===id);}
+function chainAdd(i,j){const {st}=subjStream(i,j);const c=chainOf(i);
+  if(inChain(i,st.id))CHAIN[i]=c.filter(x=>x.stream_id!==st.id);
+  else c.push({stream_id:st.id,stream_code:st.code});
+  renderStreams(i);}
+function chainClear(i){CHAIN[i]=[];renderStreams(i);}
+function chainBar(i,s){
+  const c=chainOf(i);if(!c.length)return '';
+  const any=!!CHAIN['any'+i];
+  return `<div class="card" style="margin:8px 0"><div class="muted" style="margin-bottom:6px">
+      🔗 Цепочка приоритетов: ${c.map((x,n)=>`<b style="color:var(--text)">${n+1}. ${esc(x.stream_code)}</b>`).join(' → ')}${any?' → <b style="color:var(--text)">любой свободный</b>':''}
+      <div style="margin-top:4px">Бот возьмёт первый, где есть место и нет конфликта.</div></div>
+    <div class="acts" style="margin:0;flex-wrap:wrap">
+      <button class="act ${any?'primary':'ghost'}" onclick="CHAIN['any'+${i}]=!CHAIN['any'+${i}];renderStreams(${i})">${any?'✅':'➕'} иначе любой</button>
+      <button class="act primary" onclick='watchChain(${i},true)'>🎯 Авто-запись по цепочке</button>
+      <button class="act ghost" onclick='watchChain(${i},false)'>🔔 Уведомлять</button>
+      <button class="act ghost" onclick='chainClear(${i})'>Сбросить</button></div></div>`;
+}
+async function watchChain(i,auto){const s=SUBJECTS[i],c=chainOf(i);
+  if(!c.length)return toast('Сначала выбери потоки для цепочки');
+  toast('Ставлю цепочку…');
+  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:c[0].stream_id,stream_code:c[0].stream_code,chain:c.slice(1),fallback_any:!!CHAIN['any'+i],auto_register:auto})});
+    CHAIN[i]=[];delete CHAIN['any'+i];store.clearApi();await refreshWatched();reopen(i);
+    toast(auto?'🎯 Слежу по цепочке — запишу на первый свободный':'🔔 Слежу по цепочке');
+  }catch(e){toast('Ошибка: '+e.message);}}
+
 function streamCard(i,j,s,st){
   const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur, watched=WATCHED.has(st.id)&&!cur&&!conf;
   const cls=cur?'cur':(conf?'conf':(watched?'watch':''));
@@ -529,7 +557,8 @@ function streamCard(i,j,s,st){
       ? `<div class="muted" style="font-size:12.5px">⛔ Пересекается с: ${esc((st.conflict_with||[]).join(', '))} — записаться нельзя.</div>`
       : `${st.free>0?`<button class="act primary" onclick='reg(${i},${j})'>Записаться</button>`:''}
          <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
-         <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>`;
+         <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>
+         <button class="act ${inChain(i,st.id)?'primary':'ghost'}" onclick='chainAdd(${i},${j})'>${inChain(i,st.id)?'✅ в цепочке':'🔗 В цепочку'}</button>`;
   return `<div class="stream ${cls}">
     <div class="stream-head"><div class="stream-code">${esc(st.code)} ${tag}</div>${seatBadge(st.students,st.capacity,st.free)}</div>
     <div class="stream-meta">👤 <b>${esc(st.teacher||'—')}</b></div>
@@ -546,7 +575,7 @@ function renderStreams(i){
     if(!data.streams.length)return box.innerHTML=`<div style="padding:6px 0">
       <div class="muted">Потоки ещё не открыты.</div>
       <button class="act primary" style="margin-top:10px;width:100%" onclick='watchSubject(${i})'>🔔 Уведомить, когда появятся потоки</button></div>`;
-    box.innerHTML=data.streams.map((st,j)=>streamCard(i,j,s,st)).join('');
+    box.innerHTML=chainBar(i,s)+data.streams.map((st,j)=>streamCard(i,j,s,st)).join('');
   });
 }
 async function toggleSubj(i){
@@ -654,6 +683,16 @@ const acadStart=()=>ME.acad_start?new Date(ME.acad_start+'T00:00:00'):null;
 const acadEnd=()=>ME.acad_end?new Date(ME.acad_end+'T23:59:59'):null;
 const inAcad=dt=>{const s=acadStart(),e=acadEnd();return (!s||dt>=s)&&(!e||dt<=e);};
 function calShift(d){CAL_OFFSET+=d;const el=document.getElementById('cal-mount');if(el)el.innerHTML=renderMonth(MY_ITEMS);}
+// Провайдеры событий календаря. Пары — первый; Canvas (дедлайны) добавится сюда же,
+// не трогая отрисовку: достаточно вернуть [{name,label,color?}] на дату.
+const CAL_SOURCES=[
+  {id:'classes', dayItems:(dt,code,reg)=>[...new Set(slotsOf(reg).filter(e=>e.day===code).map(e=>e.name))]
+                                          .map(n=>({name:n,label:n}))},
+];
+function dayItems(dt,code,reg){
+  return CAL_SOURCES.flatMap(src=>{try{return src.dayItems(dt,code,reg)||[]}catch(e){return []}});
+}
+
 function renderMonth(reg){
   const evs=slotsOf(reg);
   if(!evs.length)return '<div class="empty">Расписание пустое. Запишись на потоки — появятся в календаре.</div>';
@@ -666,7 +705,7 @@ function renderMonth(reg){
     const dt=new Date(y,m,d),code=DAYS[(dt.getDay()+6)%7][0];
     const isToday=dt.toDateString()===now.toDateString();
     const ok=inAcad(dt);
-    const subs=ok?[...new Set(evs.filter(e=>e.day===code).map(e=>e.name))]:[];
+    const subs=ok?dayItems(dt,code,reg).map(x=>x.name):[];
     const dots=subs.slice(0,4).map(n=>`<span class="mdot" style="background:hsl(${colorFor(n)},70%,52%)"></span>`).join('')
       +(subs.length>4?`<span class="mn">+${subs.length-4}</span>`:'');
     cells+=`<div class="mc-d${subs.length?' has':''}${isToday?' today':''}${ok?'':' out'}"${subs.length?` onclick="showDay(${y},${m},${d})"`:''}>${d}
@@ -729,6 +768,10 @@ function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
 
 // ---------- PLAN ----------
 let PLAN_PROFILE='study', PLAN_WHEN='morning', PLAN_DATA=null;
+let PLAN_TEACHER='', PLAN_AVOID=new Set();
+const AVOID_DAYS=[['MONDAY','Пн'],['TUESDAY','Вт'],['WEDNESDAY','Ср'],['THURSDAY','Чт'],['FRIDAY','Пт'],['SATURDAY','Сб'],['SUNDAY','Вс']];
+function toggleAvoid(d){PLAN_AVOID.has(d)?PLAN_AVOID.delete(d):PLAN_AVOID.add(d);planView();}
+function applyTeacher(){PLAN_TEACHER=(document.getElementById('pl-teacher').value||'').trim();planView();}
 function planView(){
   document.getElementById('view-plan').innerHTML=`
   <div class="muted" style="margin-bottom:8px">Оптимальное расписание из <b>всех</b> потоков. Где есть места — можно записаться, где полно — поставить слежку.</div>
@@ -738,6 +781,10 @@ function planView(){
   ${PLAN_PROFILE==='work'?`<div class="modes">
     <button class="act ${PLAN_WHEN==='morning'?'primary':'ghost'}" onclick="setWhen('morning')">🌅 Будни утром</button>
     <button class="act ${PLAN_WHEN==='evening'?'primary':'ghost'}" onclick="setWhen('evening')">🌆 Будни вечером</button></div>`:''}
+  <div class="card" style="margin-top:8px"><div class="muted" style="margin-bottom:6px">🎚 Пожелания (не жёсткие — учитываются как приоритет)</div>
+    <label class="f">👤 Хочу к преподавателю<input id="pl-teacher" placeholder="фамилия, напр. Амреев" value="${esc(PLAN_TEACHER)}" onchange="applyTeacher()"></label>
+    <div class="muted" style="margin:6px 0 4px">🚫 Нежелательные дни</div>
+    <div class="acts" style="margin:0;flex-wrap:wrap">${AVOID_DAYS.map(d=>`<button class="act ${PLAN_AVOID.has(d[0])?'danger':'ghost'}" onclick="toggleAvoid('${d[0]}')">${PLAN_AVOID.has(d[0])?'🚫':''} ${d[1]}</button>`).join('')}</div></div>
   <div id="plan-out"></div>`;
   loadPlan();
 }
@@ -745,7 +792,9 @@ function setProfile(p){PLAN_PROFILE=p;planView();}
 function setWhen(w){PLAN_WHEN=w;planView();}
 const placedList=()=>PLAN_DATA.assignment.filter(a=>!a.unplaced);
 function loadPlan(){const out=document.getElementById('plan-out');
-  const q='/api/plan?profile='+PLAN_PROFILE+(PLAN_PROFILE==='work'?'&when='+PLAN_WHEN:'');
+  const q='/api/plan?profile='+PLAN_PROFILE+(PLAN_PROFILE==='work'?'&when='+PLAN_WHEN:'')
+    +(PLAN_TEACHER?'&teacher='+encodeURIComponent(PLAN_TEACHER):'')
+    +(PLAN_AVOID.size?'&avoid_days='+[...PLAN_AVOID].join(','):'');
   cachedGet(q,(data,fc,err)=>{
     if(err)return out.innerHTML=errBox(err);
     PLAN_DATA=data;
@@ -792,7 +841,11 @@ async function planWatch(idx,auto){const a=placedList()[idx];toast('Добавл
 function nnsCard(){return `<div class="card"><div class="row">
   <div><div class="subj-name">🆕 Новые потоки</div>
     <div class="muted">Уведомлять, когда по любому предмету добавят потоки</div></div>
-  <label class="switch"><input type="checkbox" ${ME.notify_new_streams!==false?'checked':''} onchange="setNewStreams(this.checked)"><span class="slider"></span></label></div></div>`;}
+  <label class="switch"><input type="checkbox" ${ME.notify_new_streams!==false?'checked':''} onchange="setNewStreams(this.checked)"><span class="slider"></span></label></div>
+  <div class="row" style="margin-top:10px"><div><b>⏰ Напоминания о парах</b>
+    <div class="muted" style="margin-top:2px">Придёт за 15 минут до начала пары</div></div>
+  <label class="switch"><input type="checkbox" ${ME.remind!==false?'checked':''} onchange="setRemind(this.checked)"><span class="slider"></span></label></div></div>`;}
+async function setRemind(on){try{await api('/api/settings',{method:'POST',body:JSON.stringify({remind:on})});ME.remind=on;toast(on?'⏰ Напоминания включены':'Напоминания выключены');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
 async function setNewStreams(on){try{await api('/api/settings',{method:'POST',body:JSON.stringify({notify_new_streams:on})});ME.notify_new_streams=on;toast(on?'Уведомления о новых потоках включены':'Выключены');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
 function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
   const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
@@ -890,6 +943,9 @@ function renderAdmin(){
       <div class="section"><h3>📕 Режим календаря</h3><div class="sub">Регистрация закрыта: бот перестаёт опрашивать Narxoz и запрещает записи — мини-апп работает как календарь</div></div>
       <div class="card"><div class="row"><div class="muted">Сейчас: <b style="color:var(--text)">${ME.reg_closed?'календарь (запросов нет)':'слежка за потоками'}</b></div>
         <button class="act ${ME.reg_closed?'primary':'ghost'}" onclick="toggleRegMode()">${ME.reg_closed?'Включить слежку':'Закрыть регистрацию'}</button></div></div>
+      <div class="section"><h3>🗄 Бэкап базы</h3><div class="sub">Копия в томе (храним 7 последних) + файл тебе в чат</div></div>
+      <div class="card"><button class="act primary" onclick="doBackup()">📦 Сделать бэкап сейчас</button>
+        <div class="muted" style="margin-top:6px">Автоматически — раз в сутки. Пароли внутри зашифрованы, ключ остаётся на сервере.</div></div>
       <div class="section"><h3>🎛 Функции — глобально</h3><div class="sub">Выключенное здесь недоступно всем, включая тебя</div></div>
       <div class="card">${featChips(null,d.features_global||{})}</div>
       <div class="section"><h3>👤 Функции — я (владелец)</h3><div class="sub">Личные тумблеры для своей учётки</div></div>
@@ -956,6 +1012,10 @@ async function refreshMetrics(){const el=document.getElementById('metrics-box');
   try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;showMetrics(LAST_METRICS);}
   catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
+async function doBackup(){toast('Делаю бэкап…');
+  try{const r=await api('/api/admin/backup',{method:'POST',body:'{}'});
+    toast(r.sent?('✅ '+r.file+' — отправлен в чат'):('✅ '+r.file+' (в томе; в чат не ушёл)'));
+  }catch(e){toast('Ошибка: '+e.message);}}
 async function toggleRegMode(){const next=!ME.reg_closed;
   if(next&&!(await confirmAsync('Закрыть регистрацию? Бот перестанет опрашивать Narxoz, записи станут недоступны, останется календарь.')))return;
   try{await api('/api/admin/regmode',{method:'POST',body:JSON.stringify({closed:next})});ME.reg_closed=next;store.clearApi();toast(next?'📕 Режим календаря включён':'▶️ Слежка включена');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}

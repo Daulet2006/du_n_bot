@@ -64,6 +64,9 @@ USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между ю
 NEWSTREAM_SCAN = float(env("NEWSTREAM_SCAN", "180"))  # как часто сканить новые потоки, сек
 MAX_USERS_DEFAULT = env("MAX_USERS", "20")
 CACHE_TTL = float(env("CACHE_TTL", "60"))
+TZ_OFFSET = float(env("TZ_OFFSET", "5"))      # Казахстан = UTC+5; крутится под свой сервер
+REMIND_MIN = int(env("REMIND_MIN", "15"))     # за сколько минут напоминать о паре
+SCHED_TTL = float(env("SCHED_TTL", "1800"))   # кэш расписания для напоминаний
 
 WEBAPP_URL = env("WEBAPP_URL")
 HTTP_PORT = int(env("HTTP_PORT", "8080"))

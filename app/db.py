@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 
-from config import DB_PATH, log
+from config import DATA_DIR, DB_PATH, dec, enc, log
 
 _db_lock = threading.Lock()
 
@@ -207,3 +207,53 @@ def delete_target(tg_id, tid):
             conn.commit()
         finally:
             conn.close()
+
+
+# ============================================================
+# БЭКАП: онлайн-копия sqlite (без остановки бота) + ротация
+# ============================================================
+
+BACKUP_DIR = DATA_DIR / "backups"
+BACKUP_KEEP = 7
+
+
+def backup(keep=BACKUP_KEEP):
+    """Консистентная копия БД через sqlite3.backup(). Возвращает путь или None."""
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("bot-%Y%m%d-%H%M%S")
+    dst = BACKUP_DIR / f"{stamp}.db"
+    n = 1
+    while dst.exists():          # два бэкапа в одну секунду не должны затирать друг друга
+        n += 1
+        dst = BACKUP_DIR / f"{stamp}-{n}.db"
+    with _db_lock:
+        src = _db()
+        try:
+            out = sqlite3.connect(str(dst))
+            try:
+                src.backup(out)
+            finally:
+                out.close()
+        finally:
+            src.close()
+    old = sorted(BACKUP_DIR.glob("bot-*.db"))[:-keep]
+    for f in old:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    log.info("Бэкап БД: %s (%.1f КБ), храним %d", dst.name, dst.stat().st_size / 1024, keep)
+    return dst
+
+
+# ============================================================
+# Секреты внешних сервисов на юзера (готово под Canvas: cred(uid, "canvas")).
+# Живёт в settings — отдельная таблица и миграция не нужны.
+# ============================================================
+
+def cred_get(tg_id, service):
+    return dec(setting_get(f"cred:{tg_id}:{service}", "") or "")
+
+
+def cred_set(tg_id, service, value):
+    setting_set(f"cred:{tg_id}:{service}", enc(value) if value else "")
