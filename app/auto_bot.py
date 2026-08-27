@@ -25,13 +25,13 @@ import config
 import notify as notify_mod
 from config import (ADMIN_ID, AUTH_FAIL, CHECK_INTERVAL, HTTP_PORT, PASSWORD, STATE,
                     TARGETS_FILE, USER_PAUSE, USERNAME, WEBAPP_URL, _fernet, log)
-from db import load_targets, migrate, upsert_target, users_approved_ids
+from db import load_targets, migrate, setting_get, upsert_target, users_approved_ids
 from metrics import request_stats, server_metrics
 from narxoz import ApiError, Auth, drop_user_auth, get_auth_for
 from notify import (notify, notify_user, set_bot_commands, tg_drain,
                     _tg_resolve_chat_id, wait)
 from routes import start_http_server
-from services import prefetch_targets, process_target, scan_new_streams
+from services import feat_on, prefetch_targets, process_target, scan_new_streams
 
 
 def metrics_hourly():
@@ -109,14 +109,25 @@ def main():
         STATE["checks"] += 1
         check = STATE["checks"]
         try:
+            closed = setting_get("reg_closed", "0") == "1"
+            if closed != config.REG_CLOSED:
+                config.REG_CLOSED = closed
+                log.info("Режим: %s", "КАЛЕНДАРЬ (Narxoz не опрашиваем)" if closed
+                         else "слежка за потоками включена")
+            if closed:
+                wait(CHECK_INTERVAL * 3)   # регистрация закрыта — ни одного запроса к Narxoz
+                continue
             active = 0
             uids = [u for u in monitored_user_ids() if AUTH_FAIL.get(u, (0, 0))[0] < time.time()]
             for idx, uid in enumerate(uids):
+                if not feat_on(uid, "active"):
+                    continue           # опрос этого юзера выключен админом
                 auth = get_auth_for(uid)
                 if not auth:
                     continue
                 try:
-                    targets = [t for t in load_targets(uid) if t.get("enabled")]
+                    targets = ([t for t in load_targets(uid) if t.get("enabled")]
+                               if feat_on(uid, "watch") else [])
                     prefetch_targets(auth, targets)   # свежие потоки по всем целям за 1 раунд I/O
                     for t in targets:
                         process_target(auth, uid, t)

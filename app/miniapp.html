@@ -300,7 +300,11 @@ const store={_m:{},
   get(k){try{return localStorage.getItem(k)}catch(e){return this._m[k]??null}},
   set(k,v){try{localStorage.setItem(k,v)}catch(e){this._m[k]=v}},
   clearApi(){try{Object.keys(localStorage).filter(k=>k.startsWith('c:')).forEach(k=>localStorage.removeItem(k))}catch(e){this._m={}}}};
+const RO_PATHS=['/api/register','/api/unselect','/api/targets'];
 async function api(path,opts={}){
+  if(ME.reg_closed&&opts.method==='POST'&&RO_PATHS.includes(path)){
+    toast('📕 Регистрация закрыта — сейчас доступен только календарь');
+    throw new Error('reg_closed');}
   const r=await fetch(path,{...opts,headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}});
   const data=await r.json().catch(()=>({}));
   if(!r.ok){
@@ -688,6 +692,9 @@ function showDay(y,m,d){
     ${rows||'<div class="empty">В этот день пар нет 🎉</div>'}`);
 }
 function semesterBanner(){
+  if(ME.reg_closed)return `<div class="card" style="padding:11px 13px;margin-top:6px"><div class="row">
+    <div class="muted">📕 Регистрация закрыта — <b style="color:var(--text)">режим календаря</b></div>
+    <span class="badge b-amber">только просмотр</span></div></div>`;
   if(!ME.acad_start&&!ME.acad_end)return '';
   const now=new Date(),s=acadStart(),e=acadEnd();
   const st=(e&&now>e)?['b-red','завершён']:((s&&now<s)?['b-amber','скоро']:['b-green','активен']);
@@ -808,6 +815,30 @@ async function toggleTarget(id,on){try{await api('/api/targets/toggle',{method:'
 async function setMode(id,auto){try{await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});store.clearApi();toast(auto?'Режим: авто':'Режим: уведомление');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
 async function delTarget(id){if(!(await confirmAsync('Удалить цель?')))return;try{await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})});store.clearApi();toast('Удалено');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
 
+// ---------- ADMIN: тумблеры функций (глобально / по юзеру) ----------
+function featChips(tgId,f){
+  const names=ADMIN_DATA.feature_names||{};
+  const g=ADMIN_DATA.features_global||{};
+  return `<div class="acts" style="margin:8px 0 0;flex-wrap:wrap">`+Object.keys(names).map(k=>{
+    const on=!!f[k], offByGlobal=tgId&&!g[k];
+    return `<button class="act ${on?'primary':'ghost'}" ${offByGlobal?'disabled style="opacity:.45"':''}
+      onclick='toggleFeat(${tgId===null?'null':tgId},${JSON.stringify(k)},${!on})'
+      title="${offByGlobal?'выключено глобально':''}">${on?'✅':'⛔'} ${esc(names[k])}</button>`;
+  }).join('')+`</div>`;
+}
+async function toggleFeat(tgId,key,val){
+  try{
+    const r=await api('/api/admin/features',{method:'POST',
+      body:JSON.stringify({tg_id:tgId,features:{[key]:val}})});
+    if(tgId===null)ADMIN_DATA.features_global=r.features;
+    if(String(tgId)===String(ME.tg_id))ADMIN_DATA.features_me=r.features;
+    const u=(ADMIN_DATA.users||[]).find(x=>String(x.tg_id)===String(tgId));
+    if(u)u.features=r.features;
+    toast((val?'✅ включено: ':'⛔ выключено: ')+(ADMIN_DATA.feature_names[key]||key));
+    renderAdmin();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
 // ---------- ADMIN (под-табы) ----------
 let ADMIN_DATA=null, ADMIN_SUB='monitor';
 function loadAdmin(){
@@ -838,7 +869,8 @@ function renderAdmin(){
         <div class="acts">
           ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
           ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
-          <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div></div>`).join('')+pager('users',d.users.length)
+          <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div>
+        ${featChips(u.tg_id,u.features||{})}</div>`).join('')+pager('users',d.users.length)
         :'<div class="empty">Пока никто не заходил.</div>');
   } else if(ADMIN_SUB==='broadcast'){
     sb.innerHTML=`<div class="section"><h3>📢 Рассылка всем</h3><div class="sub">Сообщение придёт всем пользователям в чат</div></div>
@@ -855,6 +887,13 @@ function renderAdmin(){
           <button class="act primary" onclick="saveCalendar()">Сохранить</button>
           ${(ME.acad_start||ME.acad_end)?`<button class="act danger" onclick="delCalendar()">Удалить</button>`:''}</div>
         ${over?'<div class="muted" style="margin-top:8px">⏹ Семестр завершён — уроки больше не показываются. Можно удалить.</div>':''}</div>
+      <div class="section"><h3>📕 Режим календаря</h3><div class="sub">Регистрация закрыта: бот перестаёт опрашивать Narxoz и запрещает записи — мини-апп работает как календарь</div></div>
+      <div class="card"><div class="row"><div class="muted">Сейчас: <b style="color:var(--text)">${ME.reg_closed?'календарь (запросов нет)':'слежка за потоками'}</b></div>
+        <button class="act ${ME.reg_closed?'primary':'ghost'}" onclick="toggleRegMode()">${ME.reg_closed?'Включить слежку':'Закрыть регистрацию'}</button></div></div>
+      <div class="section"><h3>🎛 Функции — глобально</h3><div class="sub">Выключенное здесь недоступно всем, включая тебя</div></div>
+      <div class="card">${featChips(null,d.features_global||{})}</div>
+      <div class="section"><h3>👤 Функции — я (владелец)</h3><div class="sub">Личные тумблеры для своей учётки</div></div>
+      <div class="card">${featChips(ME.tg_id,d.features_me||{})}</div>
       <div class="section"><h3>⚙️ Лимит пользователей</h3></div>
       <div class="card"><label class="f">Максимум одобренных<input id="ad-max" type="number" value="${d.max_users}"></label>
         <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
@@ -917,6 +956,9 @@ async function refreshMetrics(){const el=document.getElementById('metrics-box');
   try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;showMetrics(LAST_METRICS);}
   catch(e){el.innerHTML=errBox(e);}}
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
+async function toggleRegMode(){const next=!ME.reg_closed;
+  if(next&&!(await confirmAsync('Закрыть регистрацию? Бот перестанет опрашивать Narxoz, записи станут недоступны, останется календарь.')))return;
+  try{await api('/api/admin/regmode',{method:'POST',body:JSON.stringify({closed:next})});ME.reg_closed=next;store.clearApi();toast(next?'📕 Режим календаря включён':'▶️ Слежка включена');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
 async function saveCalendar(){const s=document.getElementById('ac-start').value,e=document.getElementById('ac-end').value;
   if(s&&e&&s>e)return toast('Начало позже конца');
   try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:s,end:e})});ME.acad_start=s;ME.acad_end=e;store.clearApi();toast('📅 Календарь сохранён');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}

@@ -23,6 +23,56 @@ from notify import notify_user
 # MONITOR / слежка за потоками
 # ============================================================
 
+# ============================================================
+# ФУНКЦИИ (детально): что боту разрешено делать — глобально и по каждому юзеру.
+# Итог = глобальный флаг И персональный. По умолчанию всё включено.
+# ============================================================
+
+FEATURES = {
+    "active":     "Опрос Narxoz",       # выкл -> юзер полностью пропускается в цикле
+    "watch":      "Слежка за целями",   # выкл -> цели не проверяются
+    "newstreams": "Новые потоки",       # выкл -> нет скана новых потоков/пар
+    "autoreg":    "Авто-запись",        # выкл -> только уведомляем, не регистрируем
+}
+
+_feat_cache = {}          # key -> (exp_ts, dict) — чтобы не бить в sqlite на каждой проверке
+_feat_lock = threading.Lock()
+
+
+def _feat_key(tg_id):
+    return f"feat:{tg_id}" if tg_id else "feat:global"
+
+
+def feats_get(tg_id=None):
+    key = _feat_key(tg_id)
+    now = time.time()
+    with _feat_lock:
+        hit = _feat_cache.get(key)
+        if hit and hit[0] > now:
+            return dict(hit[1])
+    try:
+        d = json.loads(setting_get(key, "") or "{}")
+    except ValueError:
+        d = {}
+    out = {k: bool(d.get(k, True)) for k in FEATURES}
+    with _feat_lock:
+        _feat_cache[key] = (now + 5, dict(out))
+    return out
+
+
+def feats_set(tg_id, patch):
+    cur = feats_get(tg_id)
+    cur.update({k: bool(v) for k, v in patch.items() if k in FEATURES})
+    setting_set(_feat_key(tg_id), json.dumps(cur))
+    with _feat_lock:
+        _feat_cache.pop(_feat_key(tg_id), None)
+    return cur
+
+
+def feat_on(tg_id, name):
+    return feats_get()[name] and feats_get(tg_id)[name]
+
+
 def nns_enabled(tg_id):
     return setting_get(f"newstreams:{tg_id}", "1") != "0"
 
@@ -34,7 +84,7 @@ def nns_set(tg_id, on):
 def scan_new_streams(auth, tg_id):
     """Раз в NEWSTREAM_SCAN сек уведомляет о: (1) новом потоке по предмету,
     (2) добавленных парах в уже существующий поток. Первый скан только запоминает базу."""
-    if not nns_enabled(tg_id):
+    if not (nns_enabled(tg_id) and feat_on(tg_id, "newstreams")):
         return
     now = time.time()
     if now - NNS_LAST.get(tg_id, 0) < NEWSTREAM_SCAN:
@@ -118,7 +168,7 @@ def process_target(auth, tg_id, t):
         return
     NOTIFIED_CONF.discard(k)   # конфликт исчез -> при новом конфликте уведомим снова
 
-    if t.get("auto_register"):
+    if t.get("auto_register") and feat_on(tg_id, "autoreg"):
         notify_user(tg_id, f"🎯 Есть место: {label} (своб.{free}). Регистрирую...")
         ok, message = grab_stream(auth, t["icsid"], t["curriculum_id"], s["id"],
                                   t.get("current_stream_id"), label)

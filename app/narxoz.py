@@ -23,7 +23,7 @@ from db import user_get
 
 class ApiError(Exception):
     def __init__(self, status, body):
-        super().__init__(f"HTTP {status}: {body[:300]}")
+        super().__init__(f"HTTP {status}: {' '.join(body.split())[:200]}")
         self.status = status
         self.body = body
 
@@ -54,6 +54,9 @@ def _request(method, url, token=None, json_body=None):
 
 def api_json(method, url, token=None, json_body=None):
     status, body = _request(method, url, token, json_body)
+    if status in (502, 503, 504):      # шлюз Narxoz моргнул — один тихий ретрай
+        time.sleep(1.5)
+        status, body = _request(method, url, token, json_body)
     if status == 401:
         raise ApiError(401, body)
     if not (200 <= status < 300):
@@ -154,7 +157,9 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def cached(key, producer, ttl=CACHE_TTL):
+def cached(key, producer, ttl=None):
+    if ttl is None:
+        ttl = 86400 if config.REG_CLOSED else CACHE_TTL   # календарный режим: 1 запрос в сутки
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)
@@ -244,6 +249,9 @@ def streams_url(t):
 
 
 def _fetch_streams_raw(auth, t):
+    # без этих UUID Narxoz отвечает 500 "Invalid UUID" и валит весь скан юзера
+    if not (t.get("curriculum_id") and t.get("subject_id") and t.get("study_years_id")):
+        return []
     data = auth.call("GET", streams_url(t))
     return data if isinstance(data, list) else (data.get("content") or [])
 

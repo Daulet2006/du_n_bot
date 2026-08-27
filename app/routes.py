@@ -20,9 +20,9 @@ from notify import (admin_approve, admin_block, admin_preapprove, broadcast,
                     maybe_auto_approve, notify_new_request, notify_user,
                     preapproved_list, preapproved_remove)
 from metrics import record_request, request_stats, server_metrics
-from services import (_slot_minutes, _throttle_hit, api_my, api_plan, api_streams,
-                      conflict_names, nns_enabled, nns_set, user_busy,
-                      verify_init_data)
+from services import (FEATURES, _slot_minutes, _throttle_hit, api_my, api_plan,
+                      api_streams, conflict_names, feats_get, feats_set, nns_enabled,
+                      nns_set, user_busy, verify_init_data)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -87,11 +87,12 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         try:
             if u.path == "/api/me":
-                out = {"status": ctx["status"], "admin": ctx["admin"],
+                out = {"status": ctx["status"], "admin": ctx["admin"], "tg_id": ctx["tg_id"],
                        "name": ctx["user"].get("first_name"),
                        "notify_new_streams": nns_enabled(ctx["tg_id"]),
                        "acad_start": setting_get("acad_start", ""),
-                       "acad_end": setting_get("acad_end", "")}
+                       "acad_end": setting_get("acad_end", ""),
+                       "reg_closed": config.REG_CLOSED}
                 if ctx["admin"]:
                     out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
                     out["approved"] = count_approved()
@@ -99,10 +100,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/admin/users":
                 if not ctx["admin"]:
                     return self._send(403, {"error": "forbidden"})
-                return self._send(200, {"users": users_list(),
+                users = [dict(u, features=feats_get(u["tg_id"])) for u in users_list()]
+                return self._send(200, {"users": users,
                                         "max_users": int(setting_get("max_users", MAX_USERS_DEFAULT)),
                                         "approved": count_approved(),
-                                        "preapproved": preapproved_list()})
+                                        "preapproved": preapproved_list(),
+                                        "feature_names": FEATURES,
+                                        "features_global": feats_get(),
+                                        "features_me": feats_get(config.OWNER_ID)})
             if u.path == "/api/admin/metrics":
                 if not ctx["admin"]:
                     return self._send(403, {"error": "forbidden"})
@@ -207,6 +212,18 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/admin/preapprove_remove":
                     preapproved_remove((body.get("username", "")).lstrip("@").strip().lower())
                     return self._send(200, {"ok": True})
+                if u.path == "/api/admin/features":
+                    # tg_id отсутствует/пусто -> глобальные флаги, иначе персональные
+                    target = body.get("tg_id")
+                    return self._send(200, {"ok": True,
+                        "features": feats_set(int(target) if target else None,
+                                              body.get("features") or {})})
+                if u.path == "/api/admin/regmode":
+                    # режим календаря: бот перестаёт опрашивать Narxoz и запрещает записи
+                    config.REG_CLOSED = bool(body.get("closed"))
+                    setting_set("reg_closed", "1" if config.REG_CLOSED else "0")
+                    cache_clear()          # сбрасываем кэш, чтобы TTL пересчитался
+                    return self._send(200, {"ok": True, "closed": config.REG_CLOSED})
                 if u.path == "/api/admin/calendar":
                     # начало/конец семестра (ISO YYYY-MM-DD или пусто = очистить)
                     s = (body.get("start") or "").strip()[:10]
@@ -223,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
             auth = get_auth_for(tg_id)
             if not auth:
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
+
+            if config.REG_CLOSED and u.path in ("/api/register", "/api/unselect", "/api/targets"):
+                return self._send(403, {"error": "reg_closed"})
 
             if u.path == "/api/register":
                 # проверка конфликта ДО снятия с текущего (иначе останемся без потока)
