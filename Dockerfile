@@ -5,7 +5,7 @@ RUN mkdir -p /app/logs /app/data
 # зависимости (cryptography) ставим в префикс и копируем в distroless
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
-COPY *.py .
+COPY app/*.py .
 RUN python -m compileall -q *.py
 
 # ---------- runtime stage (distroless: без shell/пакетов, nonroot) ----------
@@ -17,6 +17,6 @@ WORKDIR /app
 COPY --chown=65532:65532 --from=build /app/logs /app/logs
 COPY --chown=65532:65532 --from=build /app/data /app/data
 COPY --chown=65532:65532 --from=build /install/lib/python3.11/site-packages /app/site-packages
-COPY --chown=65532:65532 *.py miniapp.html ./
+COPY --chown=65532:65532 app/*.py app/miniapp.html ./
 
 CMD ["auto_bot.py"]

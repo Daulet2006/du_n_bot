@@ -210,6 +210,22 @@
   .cal-ev .et{font-weight:700;opacity:.92}
   .cal-ev .en{font-weight:700;margin-top:1px}
   .cal-ev .er{opacity:.72;margin-top:1px}
+  /* ===== month calendar ===== */
+  .month{margin:16px 0 4px}
+  .month h4{font-size:14px;font-weight:750;margin:0 2px 8px;letter-spacing:-.01em}
+  .mgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+  .mhh{font-size:10px;font-weight:700;color:var(--text-2);text-align:center;padding:2px 0}
+  .mcell{min-height:44px;border:1px solid var(--line);border-radius:9px;padding:3px 4px;background:var(--surface);
+    display:flex;flex-direction:column;gap:3px}
+  .mcell.has{cursor:pointer;background:var(--surface-2)}
+  .mcell.has:active{transform:scale(.97)}
+  .mcell.blank{border:none;background:none}
+  .mcell.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .mcell .dn{font-size:11px;font-weight:600;color:var(--text-2);line-height:1}
+  .mcell.today .dn{color:var(--accent)}
+  .mdots{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+  .mdot{width:6px;height:6px;border-radius:50%;flex:none}
+  .mcell .mn{font-size:9px;color:var(--hint);font-weight:700}
   /* ===== modal ===== */
   .modal-bg{position:fixed;inset:0;background:rgba(8,10,16,.58);backdrop-filter:blur(5px);display:flex;align-items:flex-end;justify-content:center;z-index:50}
   .modal{background:var(--bg);width:100%;max-width:520px;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:20px 16px 30px;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);animation:up .24s cubic-bezier(.2,.7,.2,1)}
@@ -585,7 +601,7 @@ function showGuide(){openModal(`
   <div class="card" style="margin:10px 0"><b>📚 Предметы</b><div class="muted" style="margin-top:4px">
     Тапни предмет → откроются его потоки (препод, расписание, места). 🟢 зелёный — твой текущий поток, 🔴 красный — конфликт по времени (записаться нельзя). Кнопки: «Записаться», «Авто-запись» (запишет сам, как появится место), «Уведомлять».</div></div>
   <div class="card" style="margin:10px 0"><b>🗓 Моё расписание</b><div class="muted" style="margin-top:4px">
-    Два вида: «Календарь» (недельная сетка) и «По дням». Тапни любую пару — карточка с преподом, корпусом, местами и кнопкой отмены записи.</div></div>
+    Три вида: «Месяц» (4 месяца вперёд — тапни день, покажу его пары), «Неделя» (сетка) и «По дням». Тапни любую пару — карточка с преподом, корпусом, местами и кнопкой отмены записи.</div></div>
   <div class="card" style="margin:10px 0"><b>🧭 Планировщик</b><div class="muted" style="margin-top:4px">
     Подбирает расписание из всех потоков. «Учёба» — максимально сжато (меньше дней = больше выходных). «Работа» — максимум суббота, будни только утром ИЛИ вечером (на выбор). Прямо из плана можно записаться или поставить слежку.</div></div>
   <div class="card" style="margin:10px 0"><b>🎯 Цели / слежка</b><div class="muted" style="margin-top:4px">
@@ -639,7 +655,45 @@ function renderDayList(reg){
       <div class="arr">›</div></div>`).join('')}`;});
   return grid||'<div class="empty">Расписание пустое.</div>';
 }
-let MY_VIEW='cal';
+// --- месяц: 4 месяца вперёд, дни с парами кликабельны ---
+function renderMonths(reg){
+  const evs=slotsOf(reg);
+  if(!evs.length)return '<div class="empty">Расписание пустое. Запишись на потоки — появятся в календаре.</div>';
+  const now=new Date();
+  let html='<div class="muted" style="margin:2px 2px 6px">📅 Пары повторяются каждую неделю. Тапни день — покажу пары этого дня.</div>';
+  for(let k=0;k<4;k++)html+=renderMonthGrid(new Date(now.getFullYear(),now.getMonth()+k,1),evs,now);
+  return html;
+}
+function renderMonthGrid(base,evs,now){
+  const y=base.getFullYear(),m=base.getMonth();
+  const first=(new Date(y,m,1).getDay()+6)%7, dim=new Date(y,m+1,0).getDate();
+  let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="mhh">${d}</div>`).join('');
+  for(let i=0;i<first;i++)cells+='<div class="mcell blank"></div>';
+  for(let d=1;d<=dim;d++){
+    const code=DAYS[(new Date(y,m,d).getDay()+6)%7][0];
+    const de=evs.filter(e=>e.day===code);
+    const subs=[...new Set(de.map(e=>e.name))];
+    const isToday=y===now.getFullYear()&&m===now.getMonth()&&d===now.getDate();
+    const dots=subs.slice(0,5).map(n=>`<span class="mdot" style="background:hsl(${colorFor(n)},70%,52%)"></span>`).join('')
+      +(subs.length>5?`<span class="mn">+${subs.length-5}</span>`:'');
+    cells+=`<div class="mcell${de.length?' has':''}${isToday?' today':''}"${de.length?` onclick="showDay(${y},${m},${d})"`:''}>
+      <div class="dn">${d}</div><div class="mdots">${dots}</div></div>`;
+  }
+  return `<div class="month"><h4>${MONTHS[m]} ${y}</h4><div class="mgrid">${cells}</div></div>`;
+}
+function showDay(y,m,d){
+  const date=new Date(y,m,d),code=DAYS[(date.getDay()+6)%7][0];
+  const list=slotsOf(MY_ITEMS).filter(e=>e.day===code).sort((a,b)=>a.s-b.s);
+  const rows=list.map((e,i)=>`<div class="sess" style="cursor:pointer" onclick="showClass(${e.si})">
+    <div class="t">${fmtM(e.s)}–${fmtM(e.e)}</div>
+    <div style="min-width:0"><div style="font-weight:700">${i+1}-я пара · ${esc(e.name)}</div>
+      <div class="muted" style="margin-top:1px">${e.teacher?`👤 ${esc(e.teacher)} · `:''}📍 ауд. ${esc(e.room||'—')}${e.code?` · ${esc(e.code)}`:''}</div></div></div>`).join('');
+  openModal(`<div class="row"><div class="subj-name" style="font-size:16px">${d} ${MONTHS[m]}, ${DAYS[(date.getDay()+6)%7][1]}</div>
+      <button class="act ghost" onclick="closeModal()">✕</button></div>
+    <div class="muted" style="margin:6px 0 12px">${list.length} ${list.length===1?'пара':'пар'}</div>
+    ${rows||'<div class="empty">В этот день пар нет 🎉</div>'}`);
+}
+let MY_VIEW='month';
 function setMyView(v){MY_VIEW=v;loadMy();}
 function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
   const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
@@ -657,10 +711,12 @@ function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
       <div class="arr">›</div></div>`).join('')||'<div class="empty">Пока нет записей.</div>'}
     ${notReg.length?`<div class="muted" style="margin:2px 2px 12px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}
     <div class="modes" style="margin-top:6px">
-      <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Календарь</button>
+      <button class="act ${MY_VIEW==='month'?'primary':'ghost'}" onclick="setMyView('month')">📅 Месяц</button>
+      <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Неделя</button>
       <button class="act ${MY_VIEW==='list'?'primary':'ghost'}" onclick="setMyView('list')">📄 По дням</button></div>
     <div id="my-sched"></div>`;
-  document.getElementById('my-sched').innerHTML=MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
+  document.getElementById('my-sched').innerHTML=
+    MY_VIEW==='month'?renderMonths(reg):MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
 });}
 
 // ---------- PLAN ----------

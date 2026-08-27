@@ -36,7 +36,8 @@ def load_dotenv(path: Path):
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-load_dotenv(BASE_DIR / ".env")
+load_dotenv(BASE_DIR / ".env")          # app/.env, если есть
+load_dotenv(BASE_DIR.parent / ".env")   # .env в корне репозитория (локальный запуск)
 
 
 def env(name, default=None):
