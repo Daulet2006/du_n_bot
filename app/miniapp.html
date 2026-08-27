@@ -794,13 +794,13 @@ function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
     const cls='card tgt '+(!t.enabled?'off':(isSubj?'notify':(t.auto_register?'auto':'notify')));
     return `<div class="${cls}">
     <div class="row"><div style="min-width:0"><div class="subj-name">${esc(t.name||t.stream_code)}</div>
-      <div class="muted" style="margin-top:2px">${isSubj?'<span class="badge b-violet">🔔 любой поток</span>':`<span class="badge ${t.auto_register?'b-violet':'b-blue'}">${t.auto_register?'авто-запись':'уведомление'}</span> <span class="pill">${esc(t.stream_code||t.stream_id||'—')}</span>`} ${t.id==='default'?'<span class="pill">дефолт</span>':''}</div></div>
+      <div class="muted" style="margin-top:2px">${isSubj?'<span class="badge b-violet">🔔 любой поток</span>':`<span class="badge ${t.auto_register?'b-violet':'b-blue'}">${t.auto_register?'авто-запись':'уведомление'}</span> <span class="pill">${esc(t.stream_code||t.stream_id||'—')}</span>`}</div></div>
       <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
     <div class="row" style="margin-top:11px"><span class="muted" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(status[(prefix||'')+t.id]||'—')}</span>
       <div class="acts" style="margin:0">
         ${isSubj?'':`<button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
         <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>`}
-        ${t.id!=='default'?`<button class="act danger" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button>`:''}</div></div>
+        <button class="act danger" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button></div></div>
   </div>`;}).join('') : '<div class="empty">Слежек нет.<br>Добавь на вкладке «Предметы».</div>';
   box.innerHTML = nnsCard() + list;
 });}
