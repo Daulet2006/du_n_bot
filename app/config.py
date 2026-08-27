@@ -54,15 +54,6 @@ TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", "@dake_ku")
 ADMIN_ID = env("ADMIN_ID")                   # можно задать явно; иначе — из chat_id
 
-# --- Дефолтная (хардкодная) цель владельца ---
-TARGET_SUBJECT = env("TARGET_SUBJECT", "Модели аутентификации и безопасности")
-TARGET_CODE = env("TARGET_CODE", "CYB4002-ENG-8")
-TARGET_TEACHER = env("TARGET_TEACHER", "Абдуллаев Алишер Анварулы")
-TARGET_DAY = env("TARGET_DAY", "SATURDAY")
-TARGET_TIMES = env("TARGET_TIMES", "11:00-12:15,12:30-13:45")
-TARGET_ROOM = env("TARGET_ROOM", "503")
-TARGET_BUILDING = env("TARGET_BUILDING", "Главный учебный корпус")
-
 SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
     "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
 )
@@ -163,7 +154,7 @@ def dec(s):
 # ОБЩИЙ ПУЛ ПОТОКОВ
 # ============================================================
 
-_pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "8")))
+_pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "16")))
 
 
 # ============================================================

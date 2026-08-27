@@ -11,7 +11,7 @@ import time
 import urllib.parse
 
 from config import (NEWSTREAM_SCAN, NNS_LAST, NOTIFIED, NOTIFIED_CONF, SLOT_SIG,
-                    STATE, STREAM_SEEN, TELEGRAM_BOT_TOKEN, stkey)
+                    STATE, STREAM_SEEN, TELEGRAM_BOT_TOKEN, _pool, stkey)
 from db import set_target_field, setting_get, setting_set
 from narxoz import (all_subjects, fetch_all_streams, fetch_streams, grab_stream,
                     pick_stream, schedule_slots, stream_details, stream_seats,
@@ -59,10 +59,19 @@ def scan_new_streams(auth, tg_id):
         STREAM_SEEN[skey] = {x.get("id") for x in streams}
 
 
+def prefetch_targets(auth, targets):
+    """Параллельно тянем СВЕЖИЕ потоки по всем предметам целей за один раунд I/O
+    (уник по subject_id) — чтобы process_target ниже читал уже прогретый кэш,
+    а не делал N последовательных запросов. Ключ к скорости захвата мест."""
+    uniq = list({t["subject_id"]: t for t in targets if t.get("subject_id")}.values())
+    if uniq:
+        list(_pool.map(lambda t: fetch_streams(auth, t, fresh=True), uniq))
+
+
 def process_target(auth, tg_id, t):
     tid = t.get("id")
     k = stkey(tg_id, tid)
-    streams = fetch_streams(auth, t, fresh=True)
+    streams = fetch_streams(auth, t)   # из прогретого prefetch_targets кэша (свежий на этот цикл)
 
     # цель на ПРЕДМЕТ: уведомить, как только появится ЛЮБОЙ поток
     if t.get("kind") == "subject":

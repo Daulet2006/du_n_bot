@@ -163,6 +163,9 @@ def cached(key, producer, ttl=CACHE_TTL):
     value = producer()
     with _cache_lock:
         _cache[key] = (now + ttl, value)
+        if len(_cache) > 512:      # ponytail: чистим протухшие, чтобы кэш не рос по числу юзеров
+            for k in [k for k, (exp, _v) in _cache.items() if exp <= now]:
+                _cache.pop(k, None)
     return value
 
 

@@ -3,7 +3,10 @@ services:
     build: .
     container_name: narxoz-bot
     env_file: .env
+    environment:
+      - MALLOC_ARENA_MAX=4          # ограничиваем арены glibc (RSS↓), но не душим 16 I/O-потоков
     restart: unless-stopped
+    mem_limit: 450m                 # потолок с запасом под пул на 16 воркеров; при утечке — рестарт, а не OOM хоста
     expose:
       - "8080"            # только внутри compose-сети, наружу отдаёт Caddy
     volumes:

@@ -24,16 +24,14 @@ import json
 import config
 import notify as notify_mod
 from config import (ADMIN_ID, AUTH_FAIL, CHECK_INTERVAL, HTTP_PORT, PASSWORD, STATE,
-                    TARGET_BUILDING, TARGET_CODE, TARGET_DAY, TARGET_ROOM,
-                    TARGET_SUBJECT, TARGET_TEACHER, TARGET_TIMES, TARGETS_FILE,
-                    USER_PAUSE, USERNAME, WEBAPP_URL, _fernet, log, norm)
+                    TARGETS_FILE, USER_PAUSE, USERNAME, WEBAPP_URL, _fernet, log)
 from db import load_targets, migrate, upsert_target, users_approved_ids
 from metrics import request_stats, server_metrics
-from narxoz import ApiError, Auth, all_subjects, drop_user_auth, get_auth_for
+from narxoz import ApiError, Auth, drop_user_auth, get_auth_for
 from notify import (notify, notify_user, set_bot_commands, tg_drain,
                     _tg_resolve_chat_id, wait)
 from routes import start_http_server
-from services import process_target, scan_new_streams
+from services import prefetch_targets, process_target, scan_new_streams
 
 
 def metrics_hourly():
@@ -50,7 +48,7 @@ def metrics_hourly():
 
 
 # ============================================================
-# OWNER: сид дефолтной цели + миграция targets.json
+# OWNER: миграция legacy targets.json в БД
 # ============================================================
 
 def migrate_targets_json():
@@ -65,28 +63,6 @@ def migrate_targets_json():
         log.info("targets.json импортирован в БД для владельца.")
     except Exception as e:
         log.warning("migrate_targets_json: %s", e)
-
-
-def seed_default_target():
-    if not config.OWNER_ID:
-        return
-    if any(t.get("id") == "default" for t in load_targets(config.OWNER_ID)):
-        return
-    want = norm(TARGET_SUBJECT)
-    subj = next((s for s in all_subjects(config.AUTH) if want and want in norm(s["name"])), None)
-    if not subj:
-        log.warning("Дефолтная цель: предмет '%s' не найден.", TARGET_SUBJECT)
-        return
-    upsert_target(config.OWNER_ID, {
-        "id": "default", "name": subj["name"], "curriculum_id": subj["curriculum_id"],
-        "icsid": subj["icsid"], "subject_id": subj["subject_id"],
-        "study_years_id": subj["study_years_id"], "period": subj["period"],
-        "current_stream_id": subj["current_stream_id"], "stream_id": None,
-        "stream_code": TARGET_CODE, "teacher": TARGET_TEACHER, "day": TARGET_DAY,
-        "times": TARGET_TIMES, "room": TARGET_ROOM, "building": TARGET_BUILDING,
-        "match": "fuzzy", "auto_register": True, "enabled": True,
-    })
-    log.info("Дефолтная цель заведена: %s (%s)", subj["name"], TARGET_CODE)
 
 
 # ============================================================
@@ -123,7 +99,6 @@ def main():
     config.AUTH = Auth(USERNAME, PASSWORD, uid=str(config.OWNER_ID or "owner"))
     config.AUTH.login()
     migrate_targets_json()
-    seed_default_target()
     set_bot_commands()
     start_http_server()
     threading.Thread(target=metrics_hourly, daemon=True).start()
@@ -142,6 +117,7 @@ def main():
                     continue
                 try:
                     targets = [t for t in load_targets(uid) if t.get("enabled")]
+                    prefetch_targets(auth, targets)   # свежие потоки по всем целям за 1 раунд I/O
                     for t in targets:
                         process_target(auth, uid, t)
                     scan_new_streams(auth, uid)   # уведомления о новых потоках по всем предметам
