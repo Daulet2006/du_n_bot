@@ -165,7 +165,7 @@ def send_app_button(chat_id):
         return
     payload = {
         "chat_id": str(chat_id),
-        "text": "🖥 Открой панель управления:",
+        "text": "Панель управления Narxoz:",
         "reply_markup": {"inline_keyboard": [[
             {"text": "Открыть мини-апп", "web_app": {"url": WEBAPP_URL}}]]},
     }
@@ -181,10 +181,10 @@ def notify_new_request(tg_id, name, username):
         return
     payload = {
         "chat_id": str(config.OWNER_ID),
-        "text": f"🆕 Запрос доступа:\n{name or '—'} (@{username or '—'})\nid: {tg_id}",
+        "text": f"Запрос доступа:\n• Имя: {name or '—'}\n• Telegram: @{username or '—'}\n• ID: {tg_id}",
         "reply_markup": {"inline_keyboard": [[
-            {"text": "✅ Одобрить", "callback_data": f"ap:{tg_id}"},
-            {"text": "⛔ Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
+            {"text": "Одобрить", "callback_data": f"ap:{tg_id}"},
+            {"text": "Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
     }
     try:
         _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -204,7 +204,7 @@ def admin_approve(tg_id):
         return False, f"лимит юзеров исчерпан ({maxu})"
     user_set_status(tg_id, "approved")
     drop_user_auth(tg_id)
-    notify_user(tg_id, "✅ Доступ одобрен! Открой мини-апп заново (/start).")
+    notify_user(tg_id, "Доступ одобрен! Открой мини-апп заново (/start).")
     return True, "одобрен"
 
 
@@ -213,7 +213,7 @@ def admin_block(tg_id):
         return False, "нет такого юзера"
     user_set_status(tg_id, "blocked")
     drop_user_auth(tg_id)
-    notify_user(tg_id, "⛔ Доступ заблокирован.")
+    notify_user(tg_id, "Доступ заблокирован.")
     return True, "заблокирован"
 
 
@@ -222,7 +222,7 @@ def broadcast(text):
     if config.OWNER_ID:
         ids.add(int(config.OWNER_ID))
     for uid in ids:
-        notify_user(uid, "📢 " + text, dedup=False)   # один текст всем — это норма
+        notify_user(uid, f"[Объявление]\n{text}", dedup=False)
     return len(ids)
 
 
@@ -258,7 +258,7 @@ def admin_preapprove(username):
             if ok:
                 preapproved_remove(u)
             return ok, f"@{u}: {msg}"
-    return True, f"@{u} в вайтлисте — одобрю автоматически, когда войдёт."
+    return True, f"@{u} добавлен в вайтлист (авто-одобрение при входе)."
 
 
 def maybe_auto_approve(tg_id, username):
@@ -277,24 +277,32 @@ def users_text(only_pending=False):
     if only_pending:
         us = [u for u in us if u["status"] == "pending"]
     if not us:
-        return "Пусто."
-    lines = [f"👥 Пользователи ({len(us)}):"]
+        return "Список пуст."
+    lines = [f"Пользователи ({len(us)}):"]
     for u in us:
         who = u.get("name") or u.get("username") or u["tg_id"]
-        lines.append(f"{u['status']} · {who} · id {u['tg_id']}")
+        st_mark = "●" if u["status"] == "approved" else ("⏳" if u["status"] == "pending" else "✕")
+        lines.append(f"{st_mark} {u['status']} · {who} · ID {u['tg_id']}")
     return "\n".join(lines)
 
 
 def status_text():
     up = time.time() - STATE["start_time"]
-    lines = ["📊 СТАТУС", f"Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
-             f"Юзеров одобрено: {count_approved()} / {setting_get('max_users', MAX_USERS_DEFAULT)}",
-             f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})", "", "🎯 МОИ ЦЕЛИ:"]
+    lines = [
+        "СТАТУС СИСТЕМЫ",
+        f"• Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
+        f"• Пользователи: {count_approved()} / {setting_get('max_users', MAX_USERS_DEFAULT)}",
+        f"• Ошибки: {STATE['errors_total']} (подряд: {STATE['consec_errors']})",
+        "",
+        "СЛЕЖКИ И ЦЕПОЧКИ:",
+    ]
     for t in load_targets(config.OWNER_ID or 0):
-        mark = "🟢" if t.get("enabled") else "⚪️"
-        mode = "авто" if t.get("auto_register") else "уведомл."
+        mark = "●" if t.get("enabled") else "○"
+        mode = "авто" if t.get("auto_register") else "уведомл"
+        chain_len = len(t.get("chain") or [])
+        chain_info = f" (цепочка: {chain_len + 1})" if chain_len else ""
         st = STATE["target_status"].get(stkey(config.OWNER_ID, t.get("id")), "—")
-        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')}{chain_info} [{mode}] — {st}")
     if STATE["last_error"]:
         lines.append(f"\nПосл. ошибка: {STATE['last_error']}")
     return "\n".join(lines)
@@ -304,11 +312,11 @@ def stats_text():
     up = time.time() - STATE["start_time"]
     rate = STATE["checks"] / (up / 60) if up > 0 else 0
     return "\n".join([
-        "📈 АНАЛИТИКА",
-        f"Всего проверок: {STATE['checks']} | темп {rate:.1f}/мин",
-        f"Юзеров: всего {len(users_list())}, одобрено {count_approved()}",
-        f"Ошибок: {STATE['errors_total']} (подряд {STATE['consec_errors']})",
-        f"Аптайм: {fmt_dur(up)}",
+        "АНАЛИТИКА",
+        f"• Проверок: {STATE['checks']} (темп: {rate:.1f}/мин)",
+        f"• Пользователи: всего {len(users_list())}, одобрено {count_approved()}",
+        f"• Ошибок: {STATE['errors_total']} (подряд: {STATE['consec_errors']})",
+        f"• Аптайм: {fmt_dur(up)}",
     ])
 
 
@@ -316,19 +324,21 @@ def user_status_text(tg_id, status):
     """Короткий статус для обычного юзера (без сети)."""
     if status != "approved":
         return {
-            "pending": "⏳ Заявка на рассмотрении — жди одобрения владельца.",
-            "blocked": "⛔ Доступ заблокирован.",
-            "none": "Нет доступа. Открой /app и отправь заявку (логин+пароль Narxoz).",
+            "pending": "Заявка на рассмотрении — ожидайте одобрения доступа.",
+            "blocked": "Доступ заблокирован.",
+            "none": "Нет доступа. Откройте /app и отправьте заявку на вход.",
         }.get(status, "—")
     ts = load_targets(tg_id)
     if not ts:
-        return "✅ Доступ есть. Слежек пока нет — добавь во вкладке «Предметы» (/app)."
-    lines = ["✅ Твои слежки:"]
+        return "Доступ активен. Активных слежек нет — добавьте нужные потоки в /app (вкладка «Предметы»)."
+    lines = ["Ваши активные слежки и цепочки:"]
     for t in ts:
-        mark = "🟢" if t.get("enabled") else "⚪️"
-        mode = "авто" if t.get("auto_register") else "уведомл."
+        mark = "●" if t.get("enabled") else "○"
+        mode = "авто" if t.get("auto_register") else "уведомл"
+        chain_len = len(t.get("chain") or [])
+        chain_info = f" (цепочка из {chain_len + 1})" if chain_len else ""
         st = STATE["target_status"].get(stkey(tg_id, t.get("id")), "—")
-        lines.append(f"{mark} {t.get('stream_code') or t.get('name')} [{mode}] — {st}")
+        lines.append(f"{mark} {t.get('stream_code') or t.get('name')}{chain_info} [{mode}] — {st}")
     return "\n".join(lines)
 
 
@@ -374,8 +384,9 @@ def _handle_update(upd):
 
     if cmd in ("start", "app"):
         if cmd == "start":
-            notify_user(sender, "👋 Привет! Это бот записи на потоки Narxoz.\n"
-                                "Открой панель кнопкой ниже. /help — команды.")
+            notify_user(sender, "Narxoz Stream Bot\n"
+                                "Откройте панель управления кнопкой ниже.\n"
+                                "Команды: /app, /status, /help")
         send_app_button(sender)
         return
     if not is_owner(sender):
@@ -385,16 +396,16 @@ def _handle_update(upd):
             notify_user(sender, user_status_text(sender, status))
         elif cmd == "help":
             notify_user(sender,
-                "📖 ГАЙД\n"
-                "/app — открыть панель. Внутри:\n"
-                "• Предметы — потоки предмета (препод, места). Записаться / Авто-запись / Уведомлять. "
-                "🟢 текущий поток, 🔴 конфликт по времени (записаться нельзя).\n"
-                "• Моё расписание — календарь или список; тап по паре = детали + отмена.\n"
-                "• Планировщик — сжатое расписание (Учёба) или максимум выходных/утро-вечер (Работа).\n"
-                "• Цели — слежки: «Авто» запишет само, «Уведомл.» просто пришлёт.\n\n"
-                "Команды: /app /status /help\n"
-                + ("Доступ активен ✅" if status == "approved"
-                   else "Пока нет доступа: открой /app и отправь заявку (логин+пароль Narxoz)."))
+                "СПРАВКА И ВОЗМОЖНОСТИ\n"
+                "/app — открыть панель управления:\n\n"
+                "• Предметы и цепочки — выбор потоков, ручная запись и цепочки приоритетов (#1 → #2 → #3). "
+                "Бот запишет на лучший свободный поток и автоматически переведет на более приоритетный при освобождении.\n"
+                "• Расписание — интерактивный календарь и список занятий с аудиториями и преподавателями.\n"
+                "• Планировщик — автоматический расчет расписания под работу или учёбу без окон.\n"
+                "• Цели — управление активными слежками и цепочками (авто-запись / уведомления).\n\n"
+                "Команды: /app, /status, /help\n"
+                + ("Доступ: активен" if status == "approved"
+                   else "Доступ: требуется вход через /app (логин и пароль Narxoz)."))
         else:
             send_app_button(sender)
         return
@@ -409,29 +420,31 @@ def _handle_update(upd):
     elif cmd in ("users", "pending"):
         notify(users_text(only_pending=(cmd == "pending")))
     elif cmd == "broadcast":
-        notify(f"Отправлено {broadcast(arg)} юзерам." if arg else "Использование: /broadcast текст")
+        notify(f"Отправлено {broadcast(arg)} пользователям." if arg else "Использование: /broadcast <текст>")
     elif cmd == "setmax":
         if arg.isdigit():
             setting_set("max_users", arg)
-            notify(f"Лимит юзеров: {arg}")
+            notify(f"Лимит пользователей установлен: {arg}")
         else:
-            notify("Использование: /setmax N")
+            notify("Использование: /setmax <N>")
     elif cmd == "add":
         if arg:
             _ok, m = admin_preapprove(arg)
             notify(m)
         else:
-            notify("Использование: /add @username — заранее одобрить по нику")
+            notify("Использование: /add @username — одобрить по нику заранее")
     elif cmd == "approve":
-        ok, m = admin_approve(arg) if arg.isdigit() else (False, "id?")
+        ok, m = admin_approve(arg) if arg.isdigit() else (False, "укажите ID")
         notify(f"{arg}: {m}")
     elif cmd == "block":
-        ok, m = admin_block(arg) if arg.isdigit() else (False, "id?")
+        ok, m = admin_block(arg) if arg.isdigit() else (False, "укажите ID")
         notify(f"{arg}: {m}")
     elif cmd == "help":
-        notify("Владелец:\n/app — мини-апп\n/status /stats\n/metrics — сервер и запросы\n"
-               "/users /pending\n/add @username — одобрить по нику заранее\n"
-               "/approve <id> /block <id>\n/broadcast <текст>\n/setmax <N>")
+        notify("Команды владельца:\n/app — панель управления\n/status — статус системы и слежек\n"
+               "/stats — статистика проверок\n/metrics — метрики сервера и запросов\n"
+               "/users — список пользователей\n/pending — заявки на доступ\n"
+               "/add @username — вайтлист по нику\n/approve <id> — одобрить заявку\n"
+               "/block <id> — заблокировать\n/broadcast <текст> — рассылка\n/setmax <N> — лимит юзеров")
     else:
         notify(f"Неизвестная команда: /{cmd}")
 

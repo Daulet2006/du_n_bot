@@ -3,286 +3,374 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Narxoz — потоки</title>
+<title>Narxoz — Потоки и Расписание</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  /* ===== палитра: явные светлая/тёмная темы + фирменный акцент ===== */
+  /* ===== CSS ДИЗАЙН-СИСТЕМА: СВЕТЛАЯ / ТЕМНАЯ ТЕМЫ + PREMIUM GLASSOBJ ===== */
   :root{
-    --bg:#eef1f7; --surface:#ffffff; --surface-2:#f1f3f9; --elev:#ffffff;
-    --text:#0d1526; --text-2:#5a6579; --hint:#8b93a4; --line:#e5e8f0;
-    --accent:#4f46e5; --accent-2:#7c3aed; --accent-weak:#eceafe; --btn-text:#ffffff;
-    --success:#12a150; --danger:#ef4444; --warning:#e08600; --info:#4f46e5;
+    --bg:#f3f5fa; --surface:#ffffff; --surface-2:#f8f9fd; --elev:#ffffff;
+    --text:#0f172a; --text-2:#475569; --hint:#94a3b8; --line:#e2e8f0;
+    --accent:#4f46e5; --accent-2:#7c3aed; --accent-weak:#eef2ff; --accent-glow:rgba(79,70,229,0.22);
+    --btn-text:#ffffff;
+    --success:#10b981; --danger:#ef4444; --warning:#f59e0b; --info:#0ea5e9;
     --green:var(--success); --red:var(--danger); --amber:var(--warning); --blue:var(--info);
-    --r-sm:11px; --r:16px; --r-lg:22px;
-    --shadow:0 1px 2px rgba(16,24,40,.05), 0 8px 24px rgba(16,24,40,.06);
-    --shadow-lg:0 16px 50px rgba(16,24,40,.24);
+    --r-xs:8px; --r-sm:12px; --r:16px; --r-lg:24px;
+    --shadow-sm:0 1px 3px rgba(15,23,42,0.04), 0 1px 2px rgba(15,23,42,0.03);
+    --shadow:0 4px 16px rgba(15,23,42,0.06), 0 1px 3px rgba(15,23,42,0.04);
+    --shadow-lg:0 20px 45px rgba(15,23,42,0.18), 0 8px 16px rgba(15,23,42,0.08);
     --grad:linear-gradient(135deg,var(--accent),var(--accent-2));
+    --grad-glow:linear-gradient(135deg,rgba(79,70,229,0.12),rgba(124,58,237,0.08));
   }
   @media (prefers-color-scheme: dark){
     :root:not([data-theme="light"]){
-      --bg:#080b12; --surface:#141926; --surface-2:#1b2130; --elev:#171d2b;
-      --text:#eaeef7; --text-2:#98a2b6; --hint:#6b7488; --line:rgba(255,255,255,.08);
-      --accent:#7c8bff; --accent-2:#a78bfa; --accent-weak:color-mix(in srgb,var(--accent) 20%,transparent);
-      --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.4);
-      --shadow-lg:0 16px 50px rgba(0,0,0,.55);
+      --bg:#090d16; --surface:#111726; --surface-2:#171f33; --elev:#1c253d;
+      --text:#f1f5f9; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08);
+      --accent:#6366f1; --accent-2:#8b5cf6; --accent-weak:rgba(99,102,241,0.15); --accent-glow:rgba(99,102,241,0.3);
+      --shadow-sm:0 1px 3px rgba(0,0,0,0.4);
+      --shadow:0 4px 20px rgba(0,0,0,0.4), 0 1px 4px rgba(0,0,0,0.3);
+      --shadow-lg:0 20px 50px rgba(0,0,0,0.65), 0 8px 20px rgba(0,0,0,0.4);
+      --grad-glow:linear-gradient(135deg,rgba(99,102,241,0.18),rgba(139,92,246,0.12));
     }
   }
   :root[data-theme="dark"]{
-    --bg:#080b12; --surface:#141926; --surface-2:#1b2130; --elev:#171d2b;
-    --text:#eaeef7; --text-2:#98a2b6; --hint:#6b7488; --line:rgba(255,255,255,.08);
-    --accent:#7c8bff; --accent-2:#a78bfa; --accent-weak:color-mix(in srgb,var(--accent) 20%,transparent);
-    --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.4);
-    --shadow-lg:0 16px 50px rgba(0,0,0,.55);
+    --bg:#090d16; --surface:#111726; --surface-2:#171f33; --elev:#1c253d;
+    --text:#f1f5f9; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08);
+    --accent:#6366f1; --accent-2:#8b5cf6; --accent-weak:rgba(99,102,241,0.15); --accent-glow:rgba(99,102,241,0.3);
+    --shadow-sm:0 1px 3px rgba(0,0,0,0.4);
+    --shadow:0 4px 20px rgba(0,0,0,0.4), 0 1px 4px rgba(0,0,0,0.3);
+    --shadow-lg:0 20px 50px rgba(0,0,0,0.65), 0 8px 20px rgba(0,0,0,0.4);
+    --grad-glow:linear-gradient(135deg,rgba(99,102,241,0.18),rgba(139,92,246,0.12));
   }
-  *{box-sizing:border-box}
-  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
-    background:var(--bg);color:var(--text);padding-bottom:52px;-webkit-font-smoothing:antialiased;letter-spacing:-.011em}
-  /* ===== brand (в сайдбаре) ===== */
-  .logo{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;
-    font-size:16px;background:var(--grad);box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 40%,transparent)}
-  .brand{font-size:19px;font-weight:800;letter-spacing:-.03em;
-    background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .hdr-sub{font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.08em;margin-left:2px}
-  .guide-btn{border:1px solid var(--line);background:var(--surface);color:var(--accent);font-weight:600;font-size:13px;
-    padding:7px 12px;border-radius:999px;cursor:pointer;box-shadow:var(--shadow)}
-  .guide-btn:active{transform:scale(.96)}
-  main{padding:16px 14px}
-  /* ===== app shell: sidebar (десктоп) + нижняя навигация (мобайл) ===== */
-  .shell{max-width:1320px;margin:0 auto}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font:14.5px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Inter",sans-serif;
+    background:var(--bg);color:var(--text);padding-bottom:78px;-webkit-font-smoothing:antialiased;letter-spacing:-0.015em}
+  
+  /* ===== SVG ИКОНКИ ===== */
+  .ic-svg{display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;vertical-align:middle;flex:none}
+  .ic-svg svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .ic-sm{width:1em;height:1em}
+  .ic-lg{width:1.5em;height:1.5em}
+
+  /* ===== ШЕЛЛ И НАВИГАЦИЯ ===== */
+  .shell{max-width:1280px;margin:0 auto}
   .sidebar{display:none}
   .content{min-width:0}
-  .side-brand{display:flex;align-items:center;gap:9px;padding:4px 8px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}
-  .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 2px}
-  .page-head h1{font-size:20px;font-weight:800;letter-spacing:-.025em;margin:0}
-  .nav{display:flex;flex-direction:column;gap:2px}
-  .nav-item{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:12px;border:none;background:none;
-    color:var(--text-2);font-size:14px;font-weight:600;cursor:pointer;text-align:left;width:100%;transition:background .15s,color .15s;font-family:inherit}
-  .nav-item .ni{width:22px;text-align:center;font-size:16px;flex:none}
+  .side-brand{display:flex;align-items:center;gap:10px;padding:8px 10px 16px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+  .logo-badge{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;
+    background:var(--grad);color:#fff;box-shadow:0 4px 14px var(--accent-glow)}
+  .brand-title{font-size:18px;font-weight:800;letter-spacing:-0.03em;
+    background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hdr-sub{font-size:11.5px;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:0.08em;margin-left:2px}
+  
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 4px}
+  .page-head h1{font-size:21px;font-weight:800;letter-spacing:-0.03em;margin:0}
+  .guide-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);
+    color:var(--accent);font-weight:650;font-size:13px;padding:7px 13px;border-radius:999px;cursor:pointer;box-shadow:var(--shadow-sm);transition:all .15s}
+  .guide-btn:active{transform:scale(.96)}
+  main{padding:14px 16px}
+
+  /* Навигация сайдбара */
+  .nav{display:flex;flex-direction:column;gap:3px}
+  .nav-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;border:none;background:none;
+    color:var(--text-2);font-size:14px;font-weight:650;cursor:pointer;text-align:left;width:100%;transition:all .15s;font-family:inherit}
+  .nav-item .ni{width:20px;text-align:center;display:flex;align-items:center;justify-content:center;flex:none}
   .nav-item:hover{background:var(--surface-2);color:var(--text)}
   .nav-item.active{background:var(--accent-weak);color:var(--accent)}
-  .nav-cap{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--hint);margin:14px 10px 6px}
-  .user-chip{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-top:12px}
-  .avatar-sm{width:32px;height:32px;border-radius:10px;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
-  /* нижняя навигация (мобайл) */
-  .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:center;justify-content:space-around;
-    padding:5px 6px calc(5px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 88%,transparent);
-    backdrop-filter:saturate(180%) blur(16px);border-top:1px solid var(--line)}
+  .nav-cap{font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:0.07em;color:var(--hint);margin:16px 12px 6px}
+  .user-chip{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-top:12px}
+  .avatar-sm{width:34px;height:34px;border-radius:11px;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:750;font-size:14px;flex:none}
+
+  /* Нижняя панель навигации (Mobile Bottom Bar) */
+  .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;align-items:center;justify-content:space-around;
+    padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 92%,transparent);
+    backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--line);box-shadow:0 -4px 20px rgba(0,0,0,0.06)}
   .bn-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:none;background:none;
-    color:var(--text-2);font-size:10px;font-weight:600;cursor:pointer;font-family:inherit}
-  .bn-item .bi{font-size:19px;line-height:1}
+    color:var(--text-2);font-size:10.5px;font-weight:650;cursor:pointer;font-family:inherit;transition:color .15s}
+  .bn-item .bi{display:flex;align-items:center;justify-content:center;width:22px;height:22px}
   .bn-item.active{color:var(--accent)}
-  .bn-fab{flex:none;width:50px;height:50px;border-radius:16px;background:var(--grad);color:#fff;border:none;font-size:26px;line-height:1;
-    display:flex;align-items:center;justify-content:center;margin-top:-18px;cursor:pointer;
-    box-shadow:0 8px 20px color-mix(in srgb,var(--accent) 42%,transparent)}
-  /* внутренние под-табы (легче основных) */
-  .subtabs{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;margin:2px 0 14px;border-bottom:1px solid var(--line)}
+  .bn-fab{flex:none;width:52px;height:52px;border-radius:18px;background:var(--grad);color:#fff;border:none;
+    display:flex;align-items:center;justify-content:center;margin-top:-22px;cursor:pointer;
+    box-shadow:0 8px 24px var(--accent-glow);transition:transform .12s}
+  .bn-fab:active{transform:scale(.92)}
+
+  /* Внутренние под-табы */
+  .subtabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:4px 0 16px;border-bottom:1px solid var(--line)}
   .subtabs::-webkit-scrollbar{display:none}
-  .subtab{flex:0 0 auto;padding:9px 2px;margin-right:16px;border:none;background:none;color:var(--text-2);
-    font-weight:650;font-size:13.5px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-family:inherit}
+  .subtab{flex:0 0 auto;padding:10px 14px;border:none;background:none;color:var(--text-2);
+    font-weight:700;font-size:13.5px;cursor:pointer;border-bottom:2.5px solid transparent;white-space:nowrap;font-family:inherit;transition:all .15s}
   .subtab.active{color:var(--accent);border-bottom-color:var(--accent)}
-  /* заголовок секции с подписью */
-  .section{margin:18px 2px 10px}
-  .section h3{font-size:14.5px;font-weight:750;margin:0;letter-spacing:-.01em}
-  .section .sub{font-size:12.5px;color:var(--text-2);margin-top:2px}
-  /* дашборд */
-  .dash{display:grid;gap:16px}
-  /* мини-календарь */
-  .mc{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
-  .mc-h{font-size:10.5px;font-weight:700;color:var(--text-2);padding:4px 0}
-  .mc-d{font-size:12.5px;padding:7px 0;border-radius:9px}
-  .mc-d.today{background:var(--grad);color:#fff;font-weight:700}
-  /* прячем всю навигацию до входа */
-  body.no-chrome .sidebar,body.no-chrome .bottomnav,body.no-chrome .page-head{display:none!important}
-  body.no-chrome .shell{display:block}
-  /* ===== containers ===== */
-  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+
+  /* ===== КАРТОЧКИ И БЛОКИ ===== */
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;box-shadow:var(--shadow-sm);transition:border-color .15s}
+  .card-glow{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 4%,var(--surface));box-shadow:0 4px 20px var(--accent-glow)}
   .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
-  .subj-name{font-weight:700;font-size:15px;letter-spacing:-.015em}
+  .subj-name{font-weight:750;font-size:15.5px;letter-spacing:-0.02em}
   .muted{color:var(--text-2);font-size:13px;line-height:1.45}
-  .chev{color:var(--hint);transition:transform .2s cubic-bezier(.2,.7,.2,1)}
+  .chev{color:var(--hint);display:flex;align-items:center;justify-content:center;transition:transform .2s cubic-bezier(.2,.7,.2,1)}
   .open .chev{transform:rotate(90deg)}
-  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
-  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{color:var(--text-2);font-weight:700;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
-  tr:last-child td{border-bottom:none}
-  /* ===== semantic badges ===== */
-  .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:11.5px;white-space:nowrap;border:1px solid transparent}
-  .b-green{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success);border-color:color-mix(in srgb,var(--success) 34%,transparent)}
-  .b-red{background:color-mix(in srgb,var(--danger) 13%,transparent);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 34%,transparent)}
-  .b-amber{background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
-  .b-blue{background:color-mix(in srgb,var(--info) 13%,transparent);color:var(--info);border-color:color-mix(in srgb,var(--info) 34%,transparent)}
-  .b-violet{background:color-mix(in srgb,var(--accent-2) 15%,transparent);color:var(--accent-2);border-color:color-mix(in srgb,var(--accent-2) 36%,transparent)}
-  /* ===== stream cards (список потоков) ===== */
-  .streams{display:flex;flex-direction:column;gap:9px}
+  
+  /* Бейджи статусов */
+  .badge{display:inline-flex;align-items:center;gap:4px;padding:3.5px 9.5px;border-radius:999px;font-weight:700;font-size:11.5px;white-space:nowrap;border:1px solid transparent}
+  .b-green{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success);border-color:color-mix(in srgb,var(--success) 32%,transparent)}
+  .b-red{background:color-mix(in srgb,var(--danger) 13%,transparent);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 32%,transparent)}
+  .b-amber{background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning);border-color:color-mix(in srgb,var(--warning) 34%,transparent)}
+  .b-blue{background:color-mix(in srgb,var(--info) 14%,transparent);color:var(--info);border-color:color-mix(in srgb,var(--info) 32%,transparent)}
+  .b-violet{background:color-mix(in srgb,var(--accent-2) 15%,transparent);color:var(--accent-2);border-color:color-mix(in srgb,var(--accent-2) 34%,transparent)}
+  .pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;padding:3px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--line)}
+
+  /* Пульсирующий индикатор активности */
+  .pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block;flex:none;box-shadow:0 0 0 0 rgba(16,185,129,0.7);animation:pulseDot 2s infinite}
+  .pulse-dot.amber{background:var(--warning);box-shadow:0 0 0 0 rgba(245,158,11,0.7)}
+  .pulse-dot.violet{background:var(--accent);box-shadow:0 0 0 0 var(--accent-glow)}
+  @keyframes pulseDot{0%{transform:scale(0.95);box-shadow:0 0 0 0 rgba(99,102,241,0.7)}70%{transform:scale(1);box-shadow:0 0 0 7px rgba(99,102,241,0)}100%{transform:scale(0.95);box-shadow:0 0 0 0 rgba(99,102,241,0)}}
+
+  /* ===== ПОТОКИ (STREAMS) ===== */
+  .streams{display:flex;flex-direction:column;gap:10px}
   .streams[hidden]{display:none}
-  .streams:not([hidden]){margin-top:12px}
-  .stream{background:var(--surface-2);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:14px;padding:12px 13px}
+  .streams:not([hidden]){margin-top:14px}
+  .stream{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:14px;padding:13px 14px;transition:all .18s}
   .stream.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
   .stream.watch{border-left-color:var(--accent-2);background:color-mix(in srgb,var(--accent-2) 7%,var(--surface-2))}
   .stream.conf{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--surface-2))}
+  .stream.in-chain{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface-2))}
   .stream-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .stream-code{font-weight:750;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-  .stream-meta{color:var(--text-2);font-size:12.5px;margin-top:5px}
-  .stream-meta b{color:var(--text);font-weight:600}
-  /* ===== пагинация ===== */
-  .pager{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:4px}
-  .pager button{min-width:48px}
-  .pager button[disabled]{opacity:.35}
-  .pager .pinfo{font-size:13px;font-weight:600;color:var(--text-2);min-width:56px;text-align:center}
-  /* ===== записи-строки / карточки ===== */
-  .item{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2);margin-bottom:8px;cursor:pointer;border-left:3px solid var(--info)}
-  .item:active{transform:scale(.995)}
-  .item .ic{width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:16px;background:color-mix(in srgb,var(--info) 14%,transparent)}
-  .item .tx{min-width:0;flex:1}
-  .item .tt{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .item .sb{color:var(--text-2);font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .item .arr{color:var(--hint);flex:none}
-  /* ===== цели: акцент по режиму ===== */
-  .tgt{border-left:3px solid var(--line)}
-  .tgt.auto{border-left-color:var(--accent-2)}
-  .tgt.notify{border-left-color:var(--info)}
-  .tgt.off{opacity:.62}
-  /* ===== элементы расписания/плана ===== */
-  .pl-item{display:flex;gap:11px;padding:11px 12px;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:13px;background:var(--surface-2);margin-bottom:8px}
-  .pl-item.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
-  .pl-item.ok{border-left-color:var(--success);background:color-mix(in srgb,var(--success) 6%,var(--surface-2))}
-  .pl-item.full{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 5%,var(--surface-2))}
-  .pl-time{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700;font-size:12.5px;flex:none;width:98px;padding-top:1px}
-  .pl-main{min-width:0;flex:1}
-  .pl-title{font-weight:700;font-size:14px;letter-spacing:-.01em}
-  /* ===== buttons ===== */
+  .stream-code{font-weight:750;font-size:14.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .stream-meta{color:var(--text-2);font-size:12.5px;margin-top:5px;display:flex;align-items:center;gap:7px}
+  .stream-meta b{color:var(--text);font-weight:650}
+
+  /* ===== ИНТЕРАКТИВНАЯ ПАНЕЛЬ И ЦЕПОЧКИ ПРИОРИТЕТОВ ===== */
+  .subj-active-chain{background:color-mix(in srgb,var(--accent) 6%,var(--surface));border:1.5px solid var(--accent);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+  .subj-active-chain-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .subj-active-chain-title{font-size:13.5px;font-weight:750;color:var(--accent);display:flex;align-items:center;gap:6px}
+  
+  .chain-panel{background:var(--surface);border:1.5px solid var(--accent);border-radius:var(--r);padding:14px 16px;margin:8px 0 14px;box-shadow:0 6px 24px var(--accent-glow)}
+  .chain-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .chain-title{font-size:15px;font-weight:800;color:var(--accent);display:flex;align-items:center;gap:7px}
+  .chain-desc{font-size:12.5px;color:var(--text-2);line-height:1.45;margin-bottom:14px}
+  .chain-list{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+  .chain-item{display:flex;align-items:center;gap:11px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;transition:all .15s}
+  .chain-item.active-step{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface-2))}
+  .chain-num{width:26px;height:26px;border-radius:9px;background:var(--grad);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+  .chain-info{min-width:0;flex:1}
+  .chain-code{font-weight:750;font-size:13.5px;color:var(--text);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chain-sub{font-size:11.5px;color:var(--text-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chain-reorder{display:flex;align-items:center;gap:4px;flex:none}
+  .chain-btn-move{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:all .12s}
+  .chain-btn-move:disabled{opacity:.25;cursor:default}
+  .chain-btn-move:not(:disabled):active{transform:scale(.9)}
+  .chain-btn-del{width:30px;height:30px;border-radius:9px;border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);background:color-mix(in srgb,var(--danger) 8%,transparent);color:var(--danger);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:all .12s}
+  .chain-btn-del:active{transform:scale(.9)}
+  .chain-toggle-row{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;margin-bottom:14px;cursor:pointer}
+  .chain-toggle-label{font-weight:700;font-size:13px}
+  .chain-toggle-sub{font-size:11.5px;color:var(--text-2);margin-top:1px}
+  .chain-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+  /* Визуальный pipeline шагов в карточке цели */
+  .chain-pipeline{display:flex;flex-direction:column;gap:6px;margin:10px 0 12px;padding:10px 12px;background:var(--surface-2);border-radius:13px;border:1px solid var(--line)}
+  .chain-step-row{display:flex;align-items:center;gap:9px;font-size:12.5px}
+  .chain-step-node{width:20px;height:20px;border-radius:6px;background:var(--accent);color:#fff;font-size:11px;font-weight:750;display:flex;align-items:center;justify-content:center;flex:none}
+  .chain-step-node.done{background:var(--success)}
+  .chain-step-node.waiting{background:var(--accent-2)}
+  .chain-step-title{font-weight:700;min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chain-step-status{font-size:11px;color:var(--text-2);flex:none}
+
+  /* Плавающая нижняя панель быстрой сборки цепочки (Sticky Bar) */
+  .floating-chain-bar{position:fixed;left:16px;right:16px;bottom:78px;z-index:40;background:var(--surface);border:1.5px solid var(--accent);
+    border-radius:16px;padding:11px 14px;box-shadow:var(--shadow-lg);display:flex;align-items:center;justify-content:space-between;gap:10px;
+    animation:slideUp .2s cubic-bezier(.2,.8,.2,1)}
+  @keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+  .floating-chain-info{display:flex;align-items:center;gap:8px;font-weight:750;font-size:13.5px}
+  .floating-chain-count{background:var(--grad);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px}
+
+  /* ===== КНОПКИ (BUTTONS) ===== */
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  button.act{border:1px solid transparent;border-radius:var(--r-sm);padding:9px 14px;font-size:13px;font-weight:650;
-    cursor:pointer;transition:transform .1s,filter .15s,background .15s;line-height:1}
+  button.act{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;
+    border-radius:var(--r-sm);padding:9px 15px;font-size:13px;font-weight:650;cursor:pointer;transition:transform .1s,filter .15s,background .15s;line-height:1;font-family:inherit}
   button.act:active{transform:scale(.96)}
-  .primary{background:var(--grad);color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 32%,transparent)}
+  .primary{background:var(--grad);color:#fff;box-shadow:0 4px 16px var(--accent-glow)}
   .primary:active{filter:brightness(.95)}
   .ghost{background:var(--surface-2);color:var(--accent);border-color:var(--line)}
-  .danger{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 32%,transparent)}
-  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-  /* ===== switch ===== */
-  .switch{position:relative;width:48px;height:28px;flex:none}
+  .ghost:hover{border-color:var(--accent)}
+  .danger{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
+  .danger:active{background:color-mix(in srgb,var(--danger) 10%,transparent)}
+  .btn-sm{padding:6px 10px;font-size:12px;border-radius:9px}
+
+  /* ===== ПЕРЕКЛЮЧАТЕЛЬ (SWITCH) ===== */
+  .switch{position:relative;width:46px;height:26px;flex:none}
   .switch input{opacity:0;width:0;height:0}
-  .slider{position:absolute;inset:0;background:color-mix(in srgb,var(--text) 20%,transparent);border-radius:28px;transition:.22s;cursor:pointer}
-  .slider::before{content:"";position:absolute;height:22px;width:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.22s;box-shadow:0 2px 4px rgba(0,0,0,.3)}
+  .slider{position:absolute;inset:0;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:26px;transition:.22s;cursor:pointer}
+  .slider::before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.22s;box-shadow:0 2px 4px rgba(0,0,0,.3)}
   .switch input:checked + .slider{background:var(--success)}
   .switch input:checked + .slider::before{transform:translateX(20px)}
-  .pill{display:inline-block;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--line)}
-  .empty{color:var(--text-2);text-align:center;padding:44px 16px;font-size:14px}
-  /* ===== toast / loaders ===== */
-  .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%) translateY(-14px);background:#12151d;color:#fff;
-    padding:12px 18px;border-radius:13px;font-size:13.5px;font-weight:500;opacity:0;transition:.24s;z-index:70;max-width:90%;
-    text-align:center;box-shadow:var(--shadow-lg);pointer-events:none}
+
+  /* ===== ТАЙЛЫ И СТАТИСТИКА ===== */
+  .tiles{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}
+  .tile{flex:1 1 120px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 13px;min-width:0}
+  .tile .k{font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-2);font-weight:700;display:flex;align-items:center;gap:5px}
+  .tile .v{font-size:22px;font-weight:800;margin-top:4px;letter-spacing:-0.02em}
+  .meter{height:6px;border-radius:999px;background:var(--line);margin-top:10px;overflow:hidden}
+  .meter i{display:block;height:100%;border-radius:999px;transition:width .4s ease}
+
+  /* ===== МОДАЛКА (MODAL & BOTTOM SHEET) ===== */
+  .modal-bg{position:fixed;inset:0;background:rgba(5,8,15,0.65);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;z-index:70}
+  .modal{background:var(--surface);width:100%;max-width:540px;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:18px 18px 36px;
+    max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-lg);border:1px solid var(--line);border-bottom:none;animation:modalUp .25s cubic-bezier(.2,.8,.2,1)}
+  @keyframes modalUp{from{transform:translateY(50px);opacity:0}to{transform:none;opacity:1}}
+  .modal-handle{width:40px;height:4px;border-radius:999px;background:var(--hint);margin:0 auto 14px;opacity:0.6}
+
+  /* ===== TOAST & LOADER ===== */
+  .toast{position:fixed;left:50%;top:16px;transform:translateX(-50%) translateY(-20px);background:var(--elev);color:var(--text);border:1px solid var(--line);
+    padding:11px 18px;border-radius:14px;font-size:13.5px;font-weight:600;opacity:0;transition:.24s cubic-bezier(.2,.8,.2,1);z-index:90;max-width:90%;
+    text-align:center;box-shadow:var(--shadow-lg);pointer-events:none;display:flex;align-items:center;gap:8px}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  .stale{position:fixed;bottom:16px;right:14px;font-size:11px;color:var(--text-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 11px;opacity:0;transition:.2s;z-index:6;box-shadow:var(--shadow);pointer-events:none}
+  .stale{position:fixed;bottom:18px;right:16px;font-size:11.5px;font-weight:600;color:var(--text-2);background:var(--surface);border:1px solid var(--line);
+    border-radius:999px;padding:5px 12px;opacity:0;transition:.2s;z-index:6;box-shadow:var(--shadow-sm);pointer-events:none;display:flex;align-items:center;gap:6px}
   .stale.show{opacity:1}
-  /* ===== stat tiles + charts ===== */
-  .tiles{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 12px}
-  .tile{flex:1 1 120px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 12px 13px;min-width:0}
-  .tile .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-2);font-weight:700}
-  .tile .v{font-size:21px;font-weight:800;margin-top:3px;letter-spacing:-.02em}
-  .meter{height:6px;border-radius:999px;background:var(--line);margin-top:9px;overflow:hidden}
-  .meter i{display:block;height:100%;border-radius:999px;transition:width .4s ease}
-  .chart-cap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-2);margin:4px 0 6px}
-  /* ===== schedule list ===== */
-  .day-h{font-weight:700;margin:2px 0 8px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-2)}
-  .sess{display:flex;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}
-  .sess:last-child{border-bottom:none}
-  .sess .t{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700;flex:none;width:92px;font-size:13px}
-  .modes{display:flex;gap:8px;margin-bottom:12px}
-  .modes button{flex:1}
-  /* ===== calendar ===== */
-  .cal-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow)}
+
+  /* ===== ФОРМЫ И ИНПУТЫ ===== */
+  input,textarea{width:100%;padding:12px 14px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:14.5px;margin-top:6px;transition:border-color .15s,box-shadow .15s;font-family:inherit}
+  input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-weak);background:var(--surface)}
+  label.f{display:block;margin-bottom:14px;font-size:13px;font-weight:650;color:var(--text-2)}
+  .big{width:100%;padding:14px;border:none;border-radius:var(--r-sm);background:var(--grad);color:#fff;font-weight:750;font-size:15px;cursor:pointer;margin-top:8px;box-shadow:0 6px 20px var(--accent-glow);transition:transform .1s,filter .15s}
+  .big:active{transform:scale(.99);filter:brightness(.96)}
+  .center{max-width:440px;margin:20px auto;padding:0 4px;text-align:center}
+
+  /* ===== КАЛЕНДАРЬ И РАСПИСАНИЕ ===== */
+  .cal-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow-sm)}
   .cal{display:flex;min-width:840px}
-  .cal-times{flex:0 0 46px}
-  .cal-corner{height:34px;border-bottom:1px solid var(--line)}
-  .cal-hh{position:relative;font-size:10px;color:var(--text-2)}
-  .cal-hh span{position:absolute;top:-6px;right:6px;background:var(--surface);padding:0 2px}
+  .cal-times{flex:0 0 48px}
+  .cal-corner{height:36px;border-bottom:1px solid var(--line)}
+  .cal-hh{position:relative;font-size:10.5px;color:var(--text-2);font-weight:600}
+  .cal-hh span{position:absolute;top:-7px;right:6px;background:var(--surface);padding:0 2px}
   .cal-day{flex:1 1 0;min-width:112px;border-left:1px solid var(--line)}
-  .cal-dh{height:34px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+  .cal-dh{height:36px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:750;
     border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:2}
   .cal-dh.today{color:var(--accent)}
   .cal-col{position:relative}
-  .cal-ev{position:absolute;left:3px;right:3px;border-radius:9px;padding:5px 7px;overflow:hidden;
-    font-size:10.5px;line-height:1.25;border-left:3px solid;box-sizing:border-box;cursor:pointer;box-shadow:0 2px 6px rgba(16,24,40,.1)}
-  .cal-ev .et{font-weight:700;opacity:.92}
-  .cal-ev .en{font-weight:700;margin-top:1px}
-  .cal-ev .er{opacity:.72;margin-top:1px}
-  /* ===== month calendar (пагинация по месяцам) ===== */
-  .cal-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 2px 12px}
-  .cal-nav .m-title{font-size:15px;font-weight:750;letter-spacing:-.01em}
-  .cal-nav button{min-width:44px}
-  .mc-d{position:relative}
+  .cal-ev{position:absolute;left:3px;right:3px;border-radius:10px;padding:6px 8px;overflow:hidden;
+    font-size:10.5px;line-height:1.3;border-left:3.5px solid;box-sizing:border-box;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.08)}
+  .cal-ev .et{font-weight:750;opacity:.95}
+  .cal-ev .en{font-weight:750;margin-top:2px}
+  .cal-ev .er{opacity:.75;margin-top:2px}
+
+  .mc{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+  .mc-h{font-size:11px;font-weight:750;color:var(--text-2);padding:4px 0}
+  .mc-d{font-size:13px;padding:8px 0;border-radius:10px;position:relative}
   .mc-d.has{cursor:pointer;background:var(--surface-2)}
-  .mc-d.has:active{transform:scale(.95)}
-  .mc-d.out{color:var(--hint);opacity:.5}
+  .mc-d.today{background:var(--grad);color:#fff;font-weight:750}
   .mdots{display:flex;justify-content:center;gap:2px;margin-top:3px;min-height:6px}
-  .mdot{width:6px;height:6px;border-radius:50%;flex:none}
-  .mdots .mn{font-size:8.5px;font-weight:700;color:var(--hint);line-height:6px}
-  /* ===== modal ===== */
-  .modal-bg{position:fixed;inset:0;background:rgba(8,10,16,.58);backdrop-filter:blur(5px);display:flex;align-items:flex-end;justify-content:center;z-index:50}
-  .modal{background:var(--bg);width:100%;max-width:520px;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:20px 16px 30px;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);animation:up .24s cubic-bezier(.2,.7,.2,1)}
-  @keyframes up{from{transform:translateY(40px);opacity:.3}to{transform:none;opacity:1}}
-  .row-cur td{background:color-mix(in srgb,var(--success) 11%,transparent)}
-  .row-conf td{background:color-mix(in srgb,var(--danger) 9%,transparent)}
-  /* ===== inputs ===== */
-  input,textarea{width:100%;padding:12px 14px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:15px;margin-top:6px;transition:border-color .15s,box-shadow .15s;font-family:inherit}
-  input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-weak);background:var(--surface)}
-  label.f{display:block;margin-bottom:12px;font-size:13px;font-weight:600;color:var(--text-2)}
-  .big{width:100%;padding:15px;border:none;border-radius:var(--r);background:var(--grad);color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin-top:6px;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 34%,transparent);transition:transform .1s,filter .15s}
-  .big:active{transform:scale(.99);filter:brightness(.96)}
-  .center{max-width:440px;margin:20px auto;padding:0 4px;text-align:center}
-  /* ===== адаптив ===== */
-  body{padding-bottom:76px}   /* место под нижнюю навигацию */
-  @media (min-width:760px) and (max-width:1023px){
+  .mdot{width:5px;height:5px;border-radius:50%;flex:none}
+
+  .pl-item{display:flex;gap:12px;padding:12px 14px;border:1px solid var(--line);border-left:3.5px solid var(--line);border-radius:14px;background:var(--surface-2);margin-bottom:8px}
+  .pl-item.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
+  .pl-item.ok{border-left-color:var(--success);background:color-mix(in srgb,var(--success) 6%,var(--surface-2))}
+  .pl-item.full{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--surface-2))}
+  .pl-time{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:750;font-size:13px;flex:none;width:98px;padding-top:2px}
+  .pl-main{min-width:0;flex:1}
+  .pl-title{font-weight:750;font-size:14.5px;letter-spacing:-0.015em}
+  .empty{color:var(--text-2);text-align:center;padding:48px 16px;font-size:14px}
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--text-2);font-weight:750;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em}
+  tr:last-child td{border-bottom:none}
+
+  /* ===== АДАПТИВ И ДЕСКТОП ===== */
+  body.no-chrome .sidebar,body.no-chrome .bottomnav,body.no-chrome .page-head{display:none!important}
+  body.no-chrome .shell{display:block}
+  @media (min-width:768px) and (max-width:1023px){
     main{max-width:720px;margin:0 auto}
-    .dash.two{grid-template-columns:1fr 1fr}
+    .dash.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
   }
-  /* десктоп: сайдбар + контент */
   @media (min-width:1024px){
     body{padding-bottom:0}
-    .shell{display:grid;grid-template-columns:250px 1fr;gap:22px;padding:18px 22px}
-    .sidebar{display:flex;flex-direction:column;position:sticky;top:18px;height:calc(100vh - 36px);
-      background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 12px;box-shadow:var(--shadow)}
+    .shell{display:grid;grid-template-columns:260px 1fr;gap:24px;padding:20px 24px}
+    .sidebar{display:flex;flex-direction:column;position:sticky;top:20px;height:calc(100vh - 40px);
+      background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 14px;box-shadow:var(--shadow-sm)}
     .sidebar .nav{overflow-y:auto}
     .sidebar .grow{flex:1}
     .bottomnav{display:none}
-    .page-head{padding:2px 2px 8px}
-    main{padding:6px 2px 40px;max-width:none;margin:0}
-    .dash.two{grid-template-columns:1fr 360px}
+    .floating-chain-bar{left:auto;right:24px;width:400px;bottom:24px}
+    .page-head{padding:4px 4px 10px}
+    main{padding:8px 4px 40px;max-width:none;margin:0}
+    .dash.two{display:grid;grid-template-columns:1fr 380px;gap:20px}
     body.no-chrome .shell{grid-template-columns:1fr}
-  }
-  @media (min-width:1024px) and (max-width:1200px){.shell{grid-template-columns:220px 1fr}}
-  @media (max-width:360px){
-    main{padding:14px 11px}
-    .card{padding:14px}
-    button.act{padding:9px 12px;font-size:12.5px}
   }
 </style>
 </head>
 <body class="no-chrome">
 <div class="shell">
   <aside class="sidebar" id="sidebar">
-    <div class="side-brand"><span class="logo">🎓</span>
-      <span class="brand">Narxoz</span><span class="hdr-sub">потоки</span></div>
+    <div class="side-brand">
+      <span class="logo-badge" id="side-logo"></span>
+      <div>
+        <span class="brand-title">Narxoz</span>
+        <span class="hdr-sub">потоки</span>
+      </div>
+    </div>
     <div class="nav grow" id="nav-side"></div>
     <div class="user-chip" id="user-chip"></div>
   </aside>
   <div class="content">
     <div class="page-head" id="page-head">
       <h1 id="page-title">Narxoz</h1>
-      <button class="guide-btn" onclick="showGuide()">❓ Справка</button>
+      <button class="guide-btn" onclick="showGuide()">
+        <span id="guide-ic"></span> Справка
+      </button>
     </div>
     <main id="app"><div class="empty"><span class="spin"></span> Загрузка…</div></main>
   </div>
 </div>
 <nav class="bottomnav" id="bottomnav"></nav>
+<div id="floating-chain-dock"></div>
 <div class="toast" id="toast"></div>
-<div class="stale" id="stale"><span class="spin"></span> обновляю…</div>
+<div class="stale" id="stale"><span class="spin"></span> синхронизация…</div>
 
 <script>
+// ============================================================
+// ВЕКТОРНЫЕ SVG ИКОНКИ (LUCIDE / FEATHER СТИЛЬ БЕЗ СТИКЕРОВ)
+// ============================================================
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  subjects: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  compass: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  layers: '<svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+  chevronRight: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
+  chevronDown: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+  settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+  sparkle: '<svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></svg>',
+  gradCap: '<svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+  arrowRight: '<svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  briefcase: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>'
+};
+function ic(name, cls=''){ return `<span class="ic-svg ${cls}">${ICONS[name]||''}</span>`; }
+
+// ============================================================
+// ИНИЦИАЛИЗАЦИЯ И ТЕЛЕГРАМ
+// ============================================================
 const tg = window.Telegram?.WebApp;
 try{ tg?.ready(); tg?.expand(); }catch(e){}
 function applyTheme(){try{const s=tg?.colorScheme;if(s)document.documentElement.dataset.theme=s;}catch(e){}}
@@ -291,293 +379,556 @@ const INIT = tg?.initData || "";
 const DAYS=[['MONDAY','Пн'],['TUESDAY','Вт'],['WEDNESDAY','Ср'],['THURSDAY','Чт'],['FRIDAY','Пт'],['SATURDAY','Сб'],['SUNDAY','Вс']];
 const dayRu = c => (DAYS.find(d=>d[0]===(c||'').toUpperCase())||[,c])[1];
 
-function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600);}
+function toast(m){
+  const t=document.getElementById('toast');
+  t.innerHTML = `${ic('info','ic-sm')} <span>${esc(m)}</span>`;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2800);
+}
 function stale(on){document.getElementById('stale').classList.toggle('show',on);}
 const esc=s=>(s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const errBox=e=>`<div class="empty">Ошибка: ${esc(e?.message||e)}</div>`;
+const errBox=e=>`<div class="empty">${ic('info','ic-lg')}<br>Ошибка: ${esc(e?.message||e)}</div>`;
 
 const store={_m:{},
   get(k){try{return localStorage.getItem(k)}catch(e){return this._m[k]??null}},
   set(k,v){try{localStorage.setItem(k,v)}catch(e){this._m[k]=v}},
   clearApi(){try{Object.keys(localStorage).filter(k=>k.startsWith('c:')).forEach(k=>localStorage.removeItem(k))}catch(e){this._m={}}}};
-const RO_PATHS=['/api/register','/api/unselect','/api/targets'];
+
+const RO_PATHS=['/api/register','/api/unselect','/api/targets','/api/targets/update'];
 async function api(path,opts={}){
   if(ME.reg_closed&&opts.method==='POST'&&RO_PATHS.includes(path)){
-    toast('📕 Регистрация закрыта — сейчас доступен только календарь');
-    throw new Error('reg_closed');}
+    toast('Регистрация закрыта — доступен только просмотр расписания');
+    throw new Error('reg_closed');
+  }
   const r=await fetch(path,{...opts,headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}});
   const data=await r.json().catch(()=>({}));
   if(!r.ok){
     if(data.error==='bad_credentials' && ME.status==='approved') reLogin();
-    const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;}
+    const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;
+  }
   return data;
 }
-function reLogin(){ if(ME.status!=='approved')return; ME.status=null;
+function reLogin(){
+  if(ME.status!=='approved')return; ME.status=null;
   try{closeModal()}catch(e){} store.clearApi();
-  toast('🔑 Пароль Narxoz изменился — войди заново');
-  screenRequest(); }
+  toast('Пароль Narxoz изменился — войдите заново');
+  screenRequest();
+}
 async function cachedGet(path,render){
   const key='c:'+path,cached=store.get(key);
   if(cached){try{render(JSON.parse(cached),true)}catch(e){}}
   stale(true);
-  try{const data=await api(path);const s=JSON.stringify(data);if(s!==cached){store.set(key,s);render(data,false);}}
+  try{
+    const data=await api(path);
+    const s=JSON.stringify(data);
+    if(s!==cached){store.set(key,s);render(data,false);}
+  }
   catch(e){if(!cached)render(null,false,e);}
   finally{stale(false);}
 }
 function confirmAsync(m){return new Promise(res=>{if(tg?.showConfirm)tg.showConfirm(m,res);else res(confirm(m));});}
-const seatBadge=(s,c,f)=>{if(!c)return '<span class="badge b-amber">не открыт</span>';return `<span class="badge ${f>0?'b-green':'b-red'}">${s}/${c}${f>0?' · своб '+f:''}</span>`;};
+const seatBadge=(s,c,f)=>{
+  if(!c)return `<span class="badge b-amber">${ic('clock','ic-sm')} не открыт</span>`;
+  return `<span class="badge ${f>0?'b-green':'b-red'}">${f>0?ic('check','ic-sm'):ic('x','ic-sm')} ${s}/${c}${f>0?' · своб '+f:''}</span>`;
+};
 
-// ================= GATE =================
+// ============================================================
+// GATE & LOGIN
+// ============================================================
 let ME={};
 async function gate(){
+  document.getElementById('side-logo').innerHTML = ic('gradCap');
+  document.getElementById('guide-ic').innerHTML = ic('help','ic-sm');
   const appEl=document.getElementById('app');
-  if(!INIT){appEl.innerHTML='<div class="empty">Открой через кнопку в Telegram-боте (/app).</div>';return;}
+  if(!INIT){appEl.innerHTML=`<div class="empty">${ic('lock','ic-lg')}<br><br>Откройте панель через Telegram-бота (@...).</div>`;return;}
   try{ ME=await api('/api/me'); }
   catch(e){ appEl.innerHTML=errBox(e); return; }
   if(ME.status==='approved') return renderApp();
-  if(ME.status==='pending') return screenMsg('⏳','Заявка на рассмотрении','Как только владелец одобрит — придёт уведомление. Открой мини-апп заново.');
-  if(ME.status==='blocked') return screenMsg('⛔','Доступ заблокирован','Обратись к владельцу бота.');
+  if(ME.status==='pending') return screenMsg('clock','Заявка на рассмотрении','Как только владелец одобрит доступ, вам придет сообщение. Откройте приложение заново.');
+  if(ME.status==='blocked') return screenMsg('lock','Доступ ограничен','Обратитесь к администратору для разблокировки.');
   return screenRequest();
 }
 function chrome(on){document.body.classList.toggle('no-chrome',!on);}
-function screenMsg(icon,title,text){
+function screenMsg(iconName,title,text){
   chrome(false);
-  document.getElementById('app').innerHTML=`<div class="center"><div style="font-size:44px">${icon}</div>
-    <h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
+  document.getElementById('app').innerHTML=`<div class="center">
+    <div style="font-size:36px;color:var(--accent);margin-bottom:12px">${ic(iconName||'info','ic-lg')}</div>
+    <h2 style="margin:0 0 8px">${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
 }
-function loginHelp(){openModal(`
-  <div class="row"><div class="subj-name" style="font-size:16px">🔑 Как войти</div>
-    <button class="act ghost" onclick="closeModal()">✕</button></div>
-  <div class="card" style="margin:10px 0;border:1px solid var(--red);background:color-mix(in srgb,var(--red) 8%,transparent)">
-    <b>⚠️ Вход по ПОЧТЕ и паролю, НЕ через кнопку «Microsoft».</b>
-    <div class="muted" style="margin-top:4px">Нужны твоя почта Narxoz и пароль от неё — те же, что на сайте du.narxoz.kz.</div></div>
-  <div class="day-h">По шагам</div>
-  <div class="card" style="margin:8px 0"><div class="muted">
-    1️⃣ Логин — твоя студенческая почта, например <b>ivan.petrov@narxoz.kz</b>.<br>
-    2️⃣ Пароль — тот, которым ты заходишь на du.narxoz.kz.<br>
-    3️⃣ Если ты обычно входишь на сайт кнопкой «Sign in with Microsoft» и прямого пароля не знаешь — сначала <b>установи/сбросни пароль</b> (на странице входа Microsoft «Забыли пароль», либо через деканат/IT), потом введи его здесь.<br>
-    4️⃣ Введи эти же почту и пароль в форме и нажми «Отправить заявку».</div></div>
-  <div class="muted" style="font-size:12px">🔒 Пароль хранится в зашифрованном виде и используется только для входа в Narxoz от твоего имени.</div>`);}
+function loginHelp(){
+  openModal(`
+    <div class="row"><div class="subj-name" style="font-size:16px">${ic('help')} Как войти</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button></div>
+    <div class="card" style="margin:12px 0;border:1.5px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface))">
+      <div style="font-weight:750;color:var(--danger)">Вход по ПОЧТЕ и паролю, НЕ через кнопку «Microsoft».</div>
+      <div class="muted" style="margin-top:4px">Используйте логин (почту Narxoz) и пароль, которые подходят для входа на du.narxoz.kz.</div></div>
+    <div class="card" style="margin:8px 0"><div class="muted" style="line-height:1.6">
+      <b>1.</b> Логин — студенческая почта, например <b>ivan.petrov@narxoz.kz</b>.<br>
+      <b>2.</b> Пароль — пароль от учётной записи du.narxoz.kz.<br>
+      <b>3.</b> Если обычно входите через «Sign in with Microsoft» — установите или сбросьте пароль Microsoft, затем введите его здесь.<br>
+      <b>4.</b> Введите данные в форму и нажмите «Отправить заявку».</div></div>
+    <div class="muted" style="font-size:12px">Пароль хранится в зашифрованном виде и используется исключительно для авторизации в Narxoz от вашего имени.</div>`);
+}
 function screenRequest(){
   chrome(false);
   document.getElementById('app').innerHTML=`<div class="center" style="text-align:left">
-    <div style="text-align:center;font-size:40px">🔐</div>
-    <h2 style="text-align:center">Вход в бота</h2>
-    <p class="muted">Чтобы бот показывал <b>твоё</b> расписание и записывал на потоки, войди своим аккаунтом <b>du.narxoz.kz</b>.</p>
-    <div class="card" style="border:1px solid var(--red);background:color-mix(in srgb,var(--red) 7%,transparent)">
-      <b>⚠️ Вход по почте и паролю — НЕ через «Microsoft».</b>
-      <div class="muted" style="margin-top:4px">Введи свою почту Narxoz и пароль от неё (те же, что на сайте). <span onclick="loginHelp()" style="color:var(--link);cursor:pointer">Подробнее ❓</span></div></div>
-    <div class="card">
-      <label class="f">Как тебя показывать (имя)
+    <div style="text-align:center;font-size:36px;color:var(--accent);margin-bottom:8px">${ic('lock')}</div>
+    <h2 style="text-align:center;margin:0 0 6px">Вход в систему</h2>
+    <p class="muted" style="text-align:center;margin:0 0 16px">Для отображения вашего расписания и автоматической записи на потоки подключите аккаунт <b>du.narxoz.kz</b>.</p>
+    <div class="card" style="border:1px solid var(--line)">
+      <label class="f">Ваше имя (как отображать)
         <input id="rq-name" value="${esc(ME.name||'')}" placeholder="Иван"></label>
       <label class="f">Почта Narxoz (логин)
         <input id="rq-login" placeholder="например: ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
-      <label class="f">Пароль от почты / du.narxoz.kz
-        <input id="rq-pass" type="password" placeholder="твой пароль на сайте"></label>
-      <button class="big" id="rq-btn" onclick="submitRequest()">Отправить заявку на доступ</button>
-      <div style="text-align:center;margin-top:10px"><span onclick="loginHelp()" style="color:var(--link);cursor:pointer">🔑 Как войти / не входит?</span></div>
-      <p class="muted" style="margin-top:10px">🔒 Пароль хранится зашифрованным и виден только боту. Доступ подтверждает владелец — придёт уведомление.</p>
+      <label class="f">Пароль от du.narxoz.kz
+        <input id="rq-pass" type="password" placeholder="Пароль"></label>
+      <button class="big" id="rq-btn" onclick="submitRequest()">${ic('check')} Отправить заявку</button>
+      <div style="text-align:center;margin-top:14px">
+        <span onclick="loginHelp()" style="color:var(--accent);cursor:pointer;font-weight:650;font-size:13px">${ic('help','ic-sm')} Помощь со входом</span>
+      </div>
     </div></div>`;
 }
 async function submitRequest(){
   const name=document.getElementById('rq-name').value.trim();
   const login=document.getElementById('rq-login').value.trim();
   const pass=document.getElementById('rq-pass').value;
-  if(!login||!pass) return toast('Заполни логин и пароль');
-  const btn=document.getElementById('rq-btn'); btn.disabled=true; btn.textContent='Проверяю…';
+  if(!login||!pass) return toast('Заполните логин и пароль');
+  const btn=document.getElementById('rq-btn'); btn.disabled=true; btn.textContent='Проверяю данные…';
   try{
     const r=await api('/api/request-access',{method:'POST',body:JSON.stringify({name,narxoz_username:login,narxoz_password:pass})});
     if(r.status==='approved'){ ME.status='approved'; renderApp(); }
-    else screenMsg('⏳','Заявка отправлена','Жди одобрения владельца — придёт уведомление.');
+    else screenMsg('clock','Заявка отправлена','Ожидайте подтверждения доступа администратором.');
   }catch(e){
-    btn.disabled=false; btn.textContent='Отправить заявку на доступ';
+    btn.disabled=false; btn.textContent='Отправить заявку';
     const M={bad_credentials:'Неверный логин или пароль Narxoz',
-      too_many:'Слишком часто — подожди 5–10 секунд и нажми снова',
-      narxoz_busy:'Narxoz сейчас недоступен или перегружен. Подожди минуту и попробуй снова',
-      need_credentials:'Заполни логин и пароль',
+      too_many:'Слишком частые попытки — подождите 10 секунд',
+      narxoz_busy:'Портал Narxoz временно недоступен. Попробуйте чуть позже',
+      need_credentials:'Заполните логин и пароль',
       blocked:'Доступ заблокирован'};
     toast(M[e.data?.error] || ('Ошибка: '+e.message));
   }
 }
 
-// ================= APP (approved) =================
+// ============================================================
+// ГЛАВНОЕ ПРИЛОЖЕНИЕ (APPROVED)
+// ============================================================
 const NAV=[
-  ['home','🏠','Главная'],['subjects','📚','Предметы'],['my','🗓','Моё расписание'],
-  ['plan','🧭','Планировщик'],['targets','🎯','Цели'],['profile','👤','Профиль'],
+  ['home','home','Главная'],['subjects','subjects','Предметы'],['my','calendar','Расписание'],
+  ['plan','compass','Планировщик'],['targets','target','Цели'],['profile','user','Профиль'],
 ];
 let CUR='home';
+
 function renderApp(){
   chrome(true);
-  const items=[...NAV]; if(ME.admin) items.push(['admin','🛡','Админ панель']);
-  // сайдбар: меню + быстрые действия
+  const items=[...NAV]; if(ME.admin) items.push(['admin','shield','Админ']);
+  
+  // Боковой сайдбар (десктоп)
   document.getElementById('nav-side').innerHTML=
     `<div class="nav-cap">Меню</div>`+
     items.map(i=>navBtn(i)).join('')+
     `<div class="nav-cap">Быстрые действия</div>
-     <button class="nav-item" onclick="go('subjects')"><span class="ni">➕</span>Добавить запись</button>
-     <button class="nav-item" onclick="go('targets')"><span class="ni">🎯</span>Новая цель</button>
-     <button class="nav-item" onclick="go('profile')"><span class="ni">⚙️</span>Настройки</button>`;
+     <button class="nav-item" onclick="go('subjects')"><span class="ni">${ic('plus')}</span>Выбрать потоки</button>
+     <button class="nav-item" onclick="go('targets')"><span class="ni">${ic('target')}</span>Мои слежки</button>
+     <button class="nav-item" onclick="go('profile')"><span class="ni">${ic('settings')}</span>Настройки</button>`;
+  
   const ini=esc((ME.name||'U').trim()[0]||'U').toUpperCase();
   document.getElementById('user-chip').innerHTML=
     `<span class="avatar-sm">${ini}</span>
-     <div style="min-width:0"><div style="font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ME.name||'Пользователь')}</div>
-       <div class="muted" style="font-size:11.5px">${ME.admin?'👑 Владелец':'🎓 Студент'}</div></div>`;
-  // нижняя навигация (мобайл): 4 пункта + центральный FAB
-  const bn=[['home','🏠','Главная'],['my','🗓','Расписание'],['__fab'],['targets','🎯','Цели'],['profile','👤','Профиль']];
+     <div style="min-width:0"><div style="font-weight:750;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ME.name||'Пользователь')}</div>
+       <div class="muted" style="font-size:11.5px">${ME.admin?'Администратор':'Студент'}</div></div>`;
+
+  // Нижняя навигация (мобайл)
+  const bn=[['home','home','Главная'],['my','calendar','Расписание'],['__fab'],['targets','target','Цели'],['profile','user','Профиль']];
   document.getElementById('bottomnav').innerHTML=bn.map(b=>b[0]==='__fab'
-    ?`<button class="bn-fab" onclick="go('subjects')">＋</button>`
-    :`<button class="bn-item" data-nav="${b[0]}" onclick="go('${b[0]}')"><span class="bi">${b[1]}</span>${b[2]}</button>`).join('');
+    ?`<button class="bn-fab" onclick="go('subjects')" title="Предметы и потоки">${ic('plus','ic-lg')}</button>`
+    :`<button class="bn-item" data-nav="${b[0]}" onclick="go('${b[0]}')"><span class="bi">${ic(b[1])}</span>${b[2]}</button>`).join('');
+
   document.getElementById('app').innerHTML=items.map((t,i)=>`<div id="view-${t[0]}"${i?' hidden':''}></div>`).join('');
   go('home');
 }
-const navBtn=i=>`<button class="nav-item" data-nav="${i[0]}" onclick="go('${i[0]}')"><span class="ni">${i[1]}</span>${i[2]}</button>`;
-function go(v){CUR=v;
+const navBtn=i=>`<button class="nav-item" data-nav="${i[0]}" onclick="go('${i[0]}')"><span class="ni">${ic(i[1])}</span>${i[2]}</button>`;
+
+function go(v){
+  CUR=v;
   document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===v));
   document.querySelectorAll('[id^="view-"]').forEach(el=>el.hidden=el.id!=='view-'+v);
-  const meta=[...NAV,['admin','🛡','Админ панель']].find(n=>n[0]===v);
+  const meta=[...NAV,['admin','shield','Админ']].find(n=>n[0]===v);
   const pt=document.getElementById('page-title'); if(pt&&meta)pt.textContent=meta[2];
   LOADERS[v]?.();
   try{window.scrollTo(0,0);}catch(e){}
 }
 
-// ---------- HOME (дашборд) ----------
+// ============================================================
+// 1. ГЛАВНАЯ (HOME / ДАШБОРД)
+// ============================================================
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-function loadHome(){cachedGet('/api/my',(data,fc,err)=>{
-  const box=document.getElementById('view-home');if(err)return box.innerHTML=errBox(err);
-  const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
-  MY_ITEMS=reg;  // чтобы showClass работал с главной
-  const perWeek=reg.reduce((n,x)=>n+(x.slots||[]).length,0);
-  const days=new Set();reg.forEach(x=>(x.slots||[]).forEach(sl=>days.add((sl.day||'').toUpperCase())));
-  const ti=(new Date().getDay()+6)%7, tcode=DAYS[ti][0];
-  const tev=[];reg.forEach((x,i)=>(x.slots||[]).forEach(sl=>{if((sl.day||'').toUpperCase()===tcode)tev.push({...sl,i,name:x.name,code:x.code,teacher:x.teacher});}));
-  tev.sort((a,b)=>(a.time||'').localeCompare(b.time||''));
-  box.innerHTML=`
-    <div class="tiles">
-      ${tile('Записей',reg.length,null)}
-      ${tile('Без потока',notReg.length,null)}
-      ${tile('Пар / нед',perWeek,null)}
-      ${tile('Учебных дней',days.size,null)}</div>
-    <div class="dash two">
-      <div>
-        <div class="section"><h3>📋 Сегодня</h3><div class="sub">${DAYS[ti][1]} · ${tev.length} занятий</div></div>
-        ${tev.length?tev.map(e=>`<div class="pl-item cur" style="cursor:pointer" onclick="showClass(${e.i})">
-            <div class="pl-time">${esc(e.time||'')}</div>
-            <div class="pl-main"><div class="pl-title">${esc(e.name)} <span class="muted" style="font-weight:600">${esc(e.code||'')}</span></div>
-              <div class="muted" style="margin-top:2px">${e.teacher?`👤 ${esc(e.teacher)} · `:''}📍 ауд. ${esc(e.room||'—')}</div></div>
-            <div class="arr">›</div></div>`).join(''):'<div class="empty">Сегодня занятий нет 🎉</div>'}
-        ${notReg.length?`<div class="card" style="margin-top:6px"><div class="row"><div style="min-width:0">
-            <div class="subj-name">⚠️ Без потока: ${notReg.length}</div>
-            <div class="muted" style="margin-top:2px">${esc(notReg.map(x=>x.name).join(', '))}</div></div>
-          <button class="act primary" onclick="go('subjects')">Записаться</button></div></div>`:''}
-      </div>
-      <div>
-        <div class="section"><h3>🗓 Календарь</h3><div class="sub">Тапни день — покажу пары этого дня</div></div>
-        <div id="cal-mount">${renderMonth(reg)}</div>
-        <div class="section"><h3>⚡ Быстрые действия</h3></div>
-        <button class="nav-item" style="border:1px solid var(--line);margin-bottom:8px" onclick="go('my')"><span class="ni">🗓</span>Полное расписание</button>
-        <button class="nav-item" style="border:1px solid var(--line);margin-bottom:8px" onclick="go('plan')"><span class="ni">🧭</span>Планировщик</button>
-        <button class="nav-item" style="border:1px solid var(--line)" onclick="go('targets')"><span class="ni">🎯</span>Мои слежки</button>
-      </div>
-    </div>`;
-});}
 
-// ---------- PROFILE ----------
-function loadProfile(){const box=document.getElementById('view-profile');
-  const ini=esc((ME.name||'U').trim()[0]||'U').toUpperCase();
-  box.innerHTML=`
-    <div class="card"><div style="display:flex;align-items:center;gap:13px;min-width:0">
-      <span class="avatar-sm" style="width:48px;height:48px;border-radius:15px;font-size:19px">${ini}</span>
-      <div style="min-width:0"><div class="subj-name" style="font-size:17px">${esc(ME.name||'Пользователь')}</div>
-        <div class="muted" style="margin-top:2px">${ME.admin?'👑 Владелец':'🎓 Студент'}${ME.tg_id?' · id '+esc(ME.tg_id):''}</div></div></div></div>
-    <div class="section"><h3>🔔 Уведомления</h3><div class="sub">Что бот присылает в чат</div></div>
-    ${nnsCard()}
-    <div class="section"><h3>⚙️ Ещё</h3></div>
-    <button class="nav-item" style="border:1px solid var(--line);margin-bottom:8px" onclick="showGuide()"><span class="ni">❓</span>Как пользоваться</button>
-    <button class="nav-item" style="border:1px solid var(--line);margin-bottom:8px" onclick="loginHelp()"><span class="ni">🔑</span>Проблемы со входом</button>
-    ${ME.admin?`<button class="nav-item" style="border:1px solid var(--line)" onclick="go('admin')"><span class="ni">🛡</span>Админ панель</button>`:''}
-    <div class="muted" style="margin-top:16px;font-size:12px">🌗 Тема оформления следует за Telegram — светлая или тёмная.</div>`;
+function loadHome(){
+  cachedGet('/api/my',(data,fc,err)=>{
+    const box=document.getElementById('view-home');if(err)return box.innerHTML=errBox(err);
+    const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
+    MY_ITEMS=reg;
+    const perWeek=reg.reduce((n,x)=>n+(x.slots||[]).length,0);
+    const days=new Set();reg.forEach(x=>(x.slots||[]).forEach(sl=>days.add((sl.day||'').toUpperCase())));
+    const ti=(new Date().getDay()+6)%7, tcode=DAYS[ti][0];
+    const tev=[];reg.forEach((x,i)=>(x.slots||[]).forEach(sl=>{if((sl.day||'').toUpperCase()===tcode)tev.push({...sl,i,name:x.name,code:x.code,teacher:x.teacher});}));
+    tev.sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+
+    box.innerHTML=`
+      <div class="tiles">
+        ${tile('Записей',reg.length,null,'book')}
+        ${tile('Без потока',notReg.length,null,'info')}
+        ${tile('Пар в нед.',perWeek,null,'calendar')}
+        ${tile('Учебных дней',days.size,null,'clock')}
+      </div>
+      <div class="dash two">
+        <div>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <div style="font-weight:800;font-size:16px">${ic('calendar','ic-sm')} Сегодня, ${DAYS[ti][1]}</div>
+              <div class="muted">${tev.length} ${tev.length===1?'занятие':(tev.length>1&&tev.length<5?'занятия':'занятий')}</div>
+            </div>
+            ${tev.length?`<button class="act ghost btn-sm" onclick="go('my')">Все дни ${ic('chevronRight','ic-sm')}</button>`:''}
+          </div>
+          ${tev.length?tev.map(e=>`
+            <div class="pl-item cur" style="cursor:pointer" onclick="showClass(${e.i})">
+              <div class="pl-time">${esc(e.time||'')}</div>
+              <div class="pl-main">
+                <div class="pl-title">${esc(e.name)} <span class="muted" style="font-weight:600">(${esc(e.code||'')})</span></div>
+                <div class="muted" style="margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+                  ${e.teacher?`<span>${ic('user','ic-sm')} ${esc(e.teacher)}</span>`:''}
+                  <span>${ic('map','ic-sm')} ауд. ${esc(e.room||'—')}</span>
+                </div>
+              </div>
+              <div class="chev">${ic('chevronRight')}</div>
+            </div>
+          `).join(''):`<div class="empty" style="padding:28px 16px">${ic('sparkle','ic-lg')}<br>Сегодня занятий нет</div>`}
+
+          ${notReg.length?`
+            <div class="card card-glow" style="margin-top:10px">
+              <div class="row">
+                <div style="min-width:0">
+                  <div class="subj-name" style="color:var(--accent)">${ic('alertCircle','ic-sm')} Без потока: ${notReg.length}</div>
+                  <div class="muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(notReg.map(x=>x.name).join(', '))}</div>
+                </div>
+                <button class="act primary btn-sm" onclick="go('subjects')">Выбрать поток</button>
+              </div>
+            </div>
+          `:''}
+        </div>
+        <div>
+          <div class="row" style="margin-bottom:10px">
+            <div style="font-weight:800;font-size:16px">${ic('calendar','ic-sm')} Календарь</div>
+          </div>
+          <div id="cal-mount">${renderMonth(reg)}</div>
+          <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
+            <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="go('subjects')">
+              <span class="ni">${ic('link')}</span>Цепочки приоритетов и запись
+            </button>
+            <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="go('plan')">
+              <span class="ni">${ic('compass')}</span>Авто-подбор расписания
+            </button>
+            <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="go('targets')">
+              <span class="ni">${ic('target')}</span>Активные слежки
+            </button>
+          </div>
+        </div>
+      </div>`;
+  });
 }
 
-// ---------- SUBJECTS ----------
+// ============================================================
+// 2. ПРЕДМЕТЫ И СИСТЕМА ЦЕПОЧЕК ПРИОРИТЕТОВ (SUBJECTS & CHAINS)
+// ============================================================
 let SUBJECTS=[];
+let TARGETS_MAP={};       // subject_id -> target object
+let CHAIN={};             // subjIndex -> [{stream_id, stream_code, teacher, free, capacity, students, slots}]
 let WATCHED=new Set(), WATCHED_SUBJ=new Set();
-async function refreshWatched(){try{const d=await api('/api/targets');WATCHED=new Set();WATCHED_SUBJ=new Set();
-  (d.targets||[]).forEach(t=>{if(!t.enabled)return; if(t.kind==='subject'){if(t.subject_id)WATCHED_SUBJ.add(t.subject_id);}else if(t.stream_id)WATCHED.add(t.stream_id);});}catch(e){}}
-const PER=5, PAGE={users:0,recent:0};
-function pager(id,total){const pages=Math.max(1,Math.ceil(total/PER));if(PAGE[id]>=pages)PAGE[id]=pages-1;if(PAGE[id]<0)PAGE[id]=0;
-  if(pages<=1)return '';const p=PAGE[id];
-  return `<div class="pager"><button class="act ghost" ${p<=0?'disabled':''} onclick="pg('${id}',-1)">← Назад</button>
-    <span class="pinfo">${p+1} / ${pages}</span>
-    <button class="act ghost" ${p>=pages-1?'disabled':''} onclick="pg('${id}',1)">Вперёд →</button></div>`;}
-function pg(id,d){PAGE[id]=(PAGE[id]||0)+d;({users:renderAdmin,recent:()=>showMetrics(LAST_METRICS)})[id]?.();}
-function loadSubjects(){cachedGet('/api/subjects',(data,fc,err)=>{
-  const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
-  SUBJECTS=data.subjects; refreshWatched();
-  if(!SUBJECTS.length)return box.innerHTML='<div class="empty">Предметов нет.</div>';
-  box.innerHTML=SUBJECTS.map((s,i)=>`<div class="card subj" data-i="${i}">
-    <div class="row" onclick="toggleSubj(${i})"><div style="min-width:0"><div class="subj-name">${esc(s.name)}</div>
-      <div class="muted" style="margin-top:3px">${s.current_stream_code?`<span class="badge b-blue">${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}${WATCHED_SUBJ.has(s.subject_id)?' <span class="badge b-violet">🎯 слежу</span>':''}</div></div><div class="chev">▶</div></div>
-    <div class="streams" id="st-${i}" hidden></div></div>`).join('');
-});}
-let CHAIN={};   // subjIndex -> [{stream_id,stream_code}] — набранная цепочка приоритетов
+
+async function refreshWatched(){
+  try{
+    const d=await api('/api/targets');
+    WATCHED=new Set(); WATCHED_SUBJ=new Set(); TARGETS_MAP={};
+    (d.targets||[]).forEach(t=>{
+      if(t.subject_id) TARGETS_MAP[t.subject_id]=t;
+      if(!t.enabled)return;
+      if(t.kind==='subject'){
+        if(t.subject_id)WATCHED_SUBJ.add(t.subject_id);
+      } else if(t.stream_id){
+        WATCHED.add(t.stream_id);
+        (t.chain||[]).forEach(c=>WATCHED.add(c.stream_id));
+      }
+    });
+  }catch(e){}
+}
+
 function chainOf(i){return CHAIN[i]||(CHAIN[i]=[]);}
 function inChain(i,id){return chainOf(i).some(c=>c.stream_id===id);}
-function chainAdd(i,j){const {st}=subjStream(i,j);const c=chainOf(i);
-  if(inChain(i,st.id))CHAIN[i]=c.filter(x=>x.stream_id!==st.id);
-  else c.push({stream_id:st.id,stream_code:st.code});
-  renderStreams(i);}
-function chainClear(i){CHAIN[i]=[];renderStreams(i);}
-function chainBar(i,s){
-  const c=chainOf(i);if(!c.length)return '';
-  const any=!!CHAIN['any'+i];
-  return `<div class="card" style="margin:8px 0"><div class="muted" style="margin-bottom:6px">
-      🔗 Цепочка приоритетов: ${c.map((x,n)=>`<b style="color:var(--text)">${n+1}. ${esc(x.stream_code)}</b>`).join(' → ')}${any?' → <b style="color:var(--text)">любой свободный</b>':''}
-      <div style="margin-top:4px">Бот возьмёт первый, где есть место и нет конфликта.</div></div>
-    <div class="acts" style="margin:0;flex-wrap:wrap">
-      <button class="act ${any?'primary':'ghost'}" onclick="CHAIN['any'+${i}]=!CHAIN['any'+${i}];renderStreams(${i})">${any?'✅':'➕'} иначе любой</button>
-      <button class="act primary" onclick='watchChain(${i},true)'>🎯 Авто-запись по цепочке</button>
-      <button class="act ghost" onclick='watchChain(${i},false)'>🔔 Уведомлять</button>
-      <button class="act ghost" onclick='chainClear(${i})'>Сбросить</button></div></div>`;
+function chainIndex(i,id){return chainOf(i).findIndex(c=>c.stream_id===id);}
+
+function chainAdd(i,j){
+  const {st}=subjStream(i,j);
+  const c=chainOf(i);
+  const idx=chainIndex(i,st.id);
+  if(idx>=0){
+    CHAIN[i]=c.filter(x=>x.stream_id!==st.id);
+    toast(`Поток ${st.code} убран из цепочки`);
+  } else {
+    c.push({stream_id:st.id, stream_code:st.code, teacher:st.teacher, free:st.free, capacity:st.capacity, students:st.students, slots:st.slots||[]});
+    toast(`Поток ${st.code} добавлен (Приоритет #${c.length})`);
+  }
+  renderFloatingChainDock();
+  renderStreams(i);
 }
-async function watchChain(i,auto){const s=SUBJECTS[i],c=chainOf(i);
-  if(!c.length)return toast('Сначала выбери потоки для цепочки');
-  toast('Ставлю цепочку…');
-  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:c[0].stream_id,stream_code:c[0].stream_code,chain:c.slice(1),fallback_any:!!CHAIN['any'+i],auto_register:auto})});
-    CHAIN[i]=[];delete CHAIN['any'+i];store.clearApi();await refreshWatched();reopen(i);
-    toast(auto?'🎯 Слежу по цепочке — запишу на первый свободный':'🔔 Слежу по цепочке');
-  }catch(e){toast('Ошибка: '+e.message);}}
+
+function chainMove(i,idx,dir){
+  const c=chainOf(i);
+  const target=idx+dir;
+  if(target<0||target>=c.length)return;
+  const temp=c[idx];
+  c[idx]=c[target];
+  c[target]=temp;
+  renderFloatingChainDock();
+  renderStreams(i);
+  // если модалка открыта — обновляем её
+  const cm=document.getElementById('chain-modal-body');
+  if(cm) cm.innerHTML=renderChainModalContent(i);
+}
+
+function chainRemove(i,sid){
+  CHAIN[i]=chainOf(i).filter(x=>x.stream_id!==sid);
+  renderFloatingChainDock();
+  renderStreams(i);
+  const cm=document.getElementById('chain-modal-body');
+  if(cm) cm.innerHTML=renderChainModalContent(i);
+}
+
+function chainClear(i){
+  CHAIN[i]=[];
+  delete CHAIN['any'+i];
+  renderFloatingChainDock();
+  renderStreams(i);
+  closeModal();
+}
+
+function renderFloatingChainDock(){
+  const dock=document.getElementById('floating-chain-dock');
+  const activeSubjIdx = Object.keys(CHAIN).find(k=>chainOf(k).length>0);
+  if(activeSubjIdx===undefined){dock.innerHTML='';return;}
+  
+  const c=chainOf(activeSubjIdx);
+  const s=SUBJECTS[activeSubjIdx];
+  dock.innerHTML=`
+    <div class="floating-chain-bar">
+      <div class="floating-chain-info">
+        <span class="floating-chain-count">${c.length}</span>
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px">${esc(s?.name||'Цепочка')}</span>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="act primary btn-sm" onclick="openChainModal(${activeSubjIdx})">${ic('sliders')} Приоритеты</button>
+        <button class="act ghost btn-sm" onclick="chainClear(${activeSubjIdx})">${ic('x')}</button>
+      </div>
+    </div>`;
+}
+
+function openChainModal(i){
+  const s=SUBJECTS[i];
+  openModal(`
+    <div class="row" style="margin-bottom:12px">
+      <div class="subj-name" style="font-size:16.5px;display:flex;align-items:center;gap:7px">
+        ${ic('link')} Цепочка: ${esc(s.name)}
+      </div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div id="chain-modal-body">${renderChainModalContent(i)}</div>
+  `);
+}
+
+function renderChainModalContent(i){
+  const c=chainOf(i);
+  const any=!!CHAIN['any'+i];
+  if(!c.length)return `<div class="empty">${ic('link','ic-lg')}<br>В цепочке нет выбранных потоков.<br>Нажмите «В цепочку» на карточках нужных потоков.</div>`;
+  
+  return `
+    <div class="card" style="margin-bottom:12px;background:var(--surface-2);border:1px solid var(--line);padding:11px 13px">
+      <div style="font-size:12.5px;color:var(--text-2);line-height:1.45">
+        <b>Как работает приоритет:</b> Бот проверяет потоки строго по порядку (№1 → №2 → №3). 
+        Если освободится вариант выше — автоматически переведет на него.
+      </div>
+    </div>
+
+    <div class="chain-list">
+      ${c.map((item,idx)=>`
+        <div class="chain-item ${idx===0?'active-step':''}">
+          <div class="chain-num" style="${idx===0?'background:var(--grad)':''}">${idx+1}</div>
+          <div class="chain-info">
+            <div class="chain-code">
+              ${esc(item.stream_code)}
+              ${idx===0?'<span class="badge b-green">Основной выбор</span>':`<span class="badge b-blue">Приоритет #${idx+1}</span>`}
+            </div>
+            <div class="chain-sub">
+              ${item.teacher?`${ic('user','ic-sm')} ${esc(item.teacher)} · `:''}
+              ${seatBadge(item.students,item.capacity,item.free)}
+            </div>
+          </div>
+          <div class="chain-reorder">
+            <button class="chain-btn-move" ${idx===0?'disabled':''} onclick="chainMove(${i},${idx},-1)" title="Поднять приоритет">${ic('up')}</button>
+            <button class="chain-btn-move" ${idx===c.length-1?'disabled':''} onclick="chainMove(${i},${idx},1)" title="Опустить приоритет">${ic('down')}</button>
+            <button class="chain-btn-del" onclick="chainRemove(${i},'${item.stream_id}')" title="Удалить">${ic('trash')}</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="chain-toggle-row" onclick="CHAIN['any'+${i}]=!CHAIN['any'+${i}];const cm=document.getElementById('chain-modal-body');if(cm)cm.innerHTML=renderChainModalContent(${i})">
+      <label class="switch"><input type="checkbox" ${any?'checked':''} readonly><span class="slider"></span></label>
+      <div>
+        <div class="chain-toggle-label">Иначе любой свободный поток</div>
+        <div class="chain-toggle-sub">Если все выбранные заняты — записать на любой доступный поток этого предмета</div>
+      </div>
+    </div>
+
+    <div class="chain-actions">
+      <button class="act primary" style="flex:1" onclick='watchChain(${i},true)'>${ic('bolt')} Авто-запись по цепочке</button>
+      <button class="act ghost" onclick='watchChain(${i},false)'>${ic('bell')} Уведомлять</button>
+    </div>
+  `;
+}
+
+async function watchChain(i,auto){
+  const s=SUBJECTS[i],c=chainOf(i);
+  if(!c.length)return toast('Сначала выберите хотя бы один поток');
+  toast('Сохраняю цепочку приоритетов…');
+  try{
+    await api('/api/targets',{method:'POST',body:JSON.stringify({
+      name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,
+      period:s.period,current_stream_id:s.current_stream_id,
+      stream_id:c[0].stream_id,stream_code:c[0].stream_code,
+      chain:c.slice(1),fallback_any:!!CHAIN['any'+i],auto_register:auto
+    })});
+    CHAIN[i]=[];delete CHAIN['any'+i];
+    renderFloatingChainDock();
+    store.clearApi();
+    await refreshWatched();
+    closeModal();
+    reopen(i);
+    toast(auto?'Цепочка активна: бот запишет на лучший свободный поток':'Цепочка активна: пришлем уведомление');
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+function loadSubjects(){
+  cachedGet('/api/subjects',async (data,fc,err)=>{
+    const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
+    SUBJECTS=data.subjects||[]; 
+    await refreshWatched();
+    if(!SUBJECTS.length)return box.innerHTML=`<div class="empty">${ic('subjects','ic-lg')}<br>Предметов не найдено.</div>`;
+    
+    box.innerHTML=SUBJECTS.map((s,i)=>{
+      const target = TARGETS_MAP[s.subject_id];
+      const hasActiveTarget = !!target;
+      return `<div class="card subj" data-i="${i}">
+        <div class="row" onclick="toggleSubj(${i})" style="cursor:pointer">
+          <div style="min-width:0">
+            <div class="subj-name">${esc(s.name)}</div>
+            <div class="muted" style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              ${s.current_stream_code?`<span class="badge b-blue">${ic('check','ic-sm')} ${esc(s.current_stream_code)}</span>`:'<span class="pill">без потока</span>'}
+              ${hasActiveTarget?`<span class="badge ${target.auto_register?'b-violet':'b-amber'}"><span class="pulse-dot ${target.auto_register?'violet':'amber'}"></span> ${target.auto_register?'Авто-цепочка':'Слежка'}</span>`:''}
+            </div>
+          </div>
+          <div class="chev">${ic('chevronRight')}</div>
+        </div>
+        <div class="streams" id="st-${i}" hidden></div>
+      </div>`;
+    }).join('');
+    renderFloatingChainDock();
+  });
+}
 
 function streamCard(i,j,s,st){
-  const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur, watched=WATCHED.has(st.id)&&!cur&&!conf;
-  const cls=cur?'cur':(conf?'conf':(watched?'watch':''));
-  const tag=cur?'<span class="badge b-blue">текущий</span>':(conf?'<span class="badge b-red">конфликт</span>':(watched?'<span class="badge b-violet">🎯 слежу</span>':''));
+  const cur=st.id===s.current_stream_id, conf=st.conflict&&!cur;
+  const cIdx=chainIndex(i,st.id);
+  const isInLocalChain=cIdx>=0;
+  
+  // Проверяем, есть ли этот поток в уже запущенной на сервере цели
+  const activeTarget = TARGETS_MAP[s.subject_id];
+  let targetChainPos = -1;
+  if(activeTarget){
+    if(activeTarget.stream_id === st.id) targetChainPos = 1;
+    else if(Array.isArray(activeTarget.chain)){
+      const idx = activeTarget.chain.findIndex(c=>c.stream_id===st.id);
+      if(idx>=0) targetChainPos = idx + 2;
+    }
+  }
+
+  const cls=cur?'cur':(conf?'conf':(isInLocalChain?'in-chain':(targetChainPos>0?'watch':'')));
+  const tag=cur?`<span class="badge b-blue">${ic('check','ic-sm')} Текущий поток</span>`:
+    (conf?`<span class="badge b-red">${ic('x','ic-sm')} Конфликт расписания</span>`:
+      (isInLocalChain?`<span class="badge b-violet">${ic('link','ic-sm')} В цепочке (#${cIdx+1})</span>`:
+        (targetChainPos>0?`<span class="badge b-violet">${ic('target','ic-sm')} Цель #${targetChainPos}</span>`:'')));
+
   const acts=cur
-    ? `<span class="badge b-blue">✓ вы записаны</span><button class="act danger" onclick='unselectReg(${i})'>Отменить</button>`
+    ? `<button class="act danger btn-sm" onclick='unselectReg(${i})'>${ic('trash')} Отменить запись</button>`
     : conf
-      ? `<div class="muted" style="font-size:12.5px">⛔ Пересекается с: ${esc((st.conflict_with||[]).join(', '))} — записаться нельзя.</div>`
-      : `${st.free>0?`<button class="act primary" onclick='reg(${i},${j})'>Записаться</button>`:''}
-         <button class="act ghost" onclick='watch(${i},${j},true)'>Авто-запись</button>
-         <button class="act ghost" onclick='watch(${i},${j},false)'>Уведомлять</button>
-         <button class="act ${inChain(i,st.id)?'primary':'ghost'}" onclick='chainAdd(${i},${j})'>${inChain(i,st.id)?'✅ в цепочке':'🔗 В цепочку'}</button>`;
-  return `<div class="stream ${cls}">
-    <div class="stream-head"><div class="stream-code">${esc(st.code)} ${tag}</div>${seatBadge(st.students,st.capacity,st.free)}</div>
-    <div class="stream-meta">👤 <b>${esc(st.teacher||'—')}</b></div>
-    ${st.slots.map(x=>`<div class="stream-meta">🗓 ${esc(x)}</div>`).join('')}
-    <div class="acts">${acts}</div></div>`;
+      ? `<div class="muted" style="font-size:12.5px;color:var(--danger)">${ic('x','ic-sm')} Пересекается с: ${esc((st.conflict_with||[]).join(', '))}</div>`
+      : `
+        ${st.free>0?`<button class="act primary btn-sm" onclick='reg(${i},${j})'>${ic('check')} Записаться</button>`:''}
+        <button class="act ${isInLocalChain?'primary':'ghost'} btn-sm" onclick='chainAdd(${i},${j})'>
+          ${isInLocalChain?`${ic('check')} #${cIdx+1} в цепочке`:`${ic('link')} В цепочку`}
+        </button>
+        <button class="act ghost btn-sm" onclick='watch(${i},${j},true)'>${ic('bolt')} Авто</button>
+        <button class="act ghost btn-sm" onclick='watch(${i},${j},false)'>${ic('bell')} Уведомлять</button>
+      `;
+
+  return `
+    <div class="stream ${cls}">
+      <div class="stream-head">
+        <div class="stream-code">${esc(st.code)} ${tag}</div>
+        ${seatBadge(st.students,st.capacity,st.free)}
+      </div>
+      <div class="stream-meta">${ic('user')} <b>${esc(st.teacher||'—')}</b></div>
+      ${st.slots.map(x=>`<div class="stream-meta">${ic('calendar')} ${esc(x)}</div>`).join('')}
+      <div class="acts">${acts}</div>
+    </div>`;
 }
+
 function renderStreams(i){
   const s=SUBJECTS[i], box=document.getElementById('st-'+i);
   const qs=new URLSearchParams({curriculum_id:s.curriculum_id,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period});
-  if(!box.dataset.loaded)box.innerHTML='<div class="muted" style="padding:8px 0"><span class="spin"></span> Загружаю потоки…</div>';
+  if(!box.dataset.loaded)box.innerHTML='<div class="muted" style="padding:10px 0"><span class="spin"></span> Загрузка потоков…</div>';
+  
   cachedGet('/api/streams?'+qs,(data,fc,err)=>{
     if(err)return box.innerHTML=`<div class="muted">Ошибка: ${esc(err.message)}</div>`;
     box.dataset.loaded='1';box._streams=data.streams;
-    if(!data.streams.length)return box.innerHTML=`<div style="padding:6px 0">
-      <div class="muted">Потоки ещё не открыты.</div>
-      <button class="act primary" style="margin-top:10px;width:100%" onclick='watchSubject(${i})'>🔔 Уведомить, когда появятся потоки</button></div>`;
-    box.innerHTML=chainBar(i,s)+data.streams.map((st,j)=>streamCard(i,j,s,st)).join('');
+    if(!data.streams.length)return box.innerHTML=`<div style="padding:8px 0">
+      <div class="muted">Потоки по предмету ещё не открыты.</div>
+      <button class="act primary" style="margin-top:10px;width:100%" onclick='watchSubject(${i})'>${ic('bell')} Уведомить при открытии потоков</button></div>`;
+    
+    // Активная цепочка на сервере для этого предмета
+    const target = TARGETS_MAP[s.subject_id];
+    let activeBanner = '';
+    if(target && target.enabled){
+      const chainSteps = [`1. ${esc(target.stream_code||target.stream_id)}`];
+      (target.chain||[]).forEach((ch, idx)=>chainSteps.push(`${idx+2}. ${esc(ch.stream_code||ch.stream_id)}`));
+      if(target.fallback_any) chainSteps.push('любой свободный');
+      
+      activeBanner = `
+        <div class="subj-active-chain">
+          <div class="subj-active-chain-head">
+            <div class="subj-active-chain-title">
+              <span class="pulse-dot"></span> Активная цепочка (${target.auto_register?'Авто-запись':'Уведомления'})
+            </div>
+            <button class="act ghost btn-sm" onclick="delTarget('${target.id}')">${ic('trash')} Отключить</button>
+          </div>
+          <div class="muted" style="font-size:12px;margin-bottom:6px">
+            Приоритет: <b>${chainSteps.join(' → ')}</b>
+          </div>
+        </div>`;
+    }
+
+    box.innerHTML = activeBanner + data.streams.map((st,j)=>streamCard(i,j,s,st)).join('');
   });
 }
+
 async function toggleSubj(i){
   const card=document.querySelector(`.subj[data-i="${i}"]`),box=document.getElementById('st-'+i);
   const opening=box.hidden;card.classList.toggle('open',opening);box.hidden=!opening;
@@ -586,459 +937,916 @@ async function toggleSubj(i){
 function reopen(i){const box=document.getElementById('st-'+i);if(box){delete box.dataset.loaded;renderStreams(i);}}
 const subjStream=(i,j)=>({s:SUBJECTS[i],st:document.getElementById('st-'+i)._streams[j]});
 function refreshSubjects(){store.clearApi();document.querySelectorAll('.streams').forEach(b=>delete b.dataset.loaded);loadSubjects();}
-async function reg(i,j){const {s,st}=subjStream(i,j);
-  if(!(await confirmAsync(`Снять с текущего потока и записать на ${st.code}?`)))return;
+
+async function reg(i,j){
+  const {s,st}=subjStream(i,j);
+  if(!(await confirmAsync(`Снять с текущего потока и записаться на ${st.code}?`)))return;
   toast('Регистрирую…');
-  try{const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:s.icsid,curriculum_id:s.curriculum_id,stream_id:st.id,old_stream_id:s.current_stream_id,label:st.code,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period})});
-    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));if(r.ok)refreshSubjects();
-  }catch(e){toast('Ошибка: '+e.message);}}
-async function unselectReg(i){const s=SUBJECTS[i];
-  if(!(await confirmAsync(`Отменить запись на ${s.current_stream_code||'текущий поток'}? По предмету «${s.name}» останешься без потока.`)))return;
-  toast('Отменяю…');
-  try{await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:s.icsid})});
-    toast('✅ Запись отменена');refreshSubjects();
-  }catch(e){toast('Ошибка: '+e.message);}}
-async function watch(i,j,auto){const {s,st}=subjStream(i,j);toast('Добавляю слежку…');
-  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
-    store.clearApi();await refreshWatched();reopen(i);toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
-  }catch(e){toast('Ошибка: '+e.message);}}
-async function watchSubject(i){const s=SUBJECTS[i];toast('Ставлю слежку за предметом…');
-  try{await api('/api/targets',{method:'POST',body:JSON.stringify({kind:'subject',name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id})});
-    store.clearApi();await refreshWatched();toast('🔔 Уведомлю, как появится любой поток');
-  }catch(e){toast('Ошибка: '+e.message);}}
-
-// ---------- MY ----------
-function colorFor(name){let h=0;for(let i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return h;}
-const mmv=t=>{if(!t)return null;const p=t.trim().split(':');return p.length<2?null:parseInt(p[0])*60+parseInt(p[1]);};
-const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-let MY_ITEMS=[];
-function slotsOf(reg){const evs=[];reg.forEach((x,si)=>(x.slots||[]).forEach(sl=>{const day=(sl.day||'').toUpperCase();
-  const [a,b]=(sl.time||'').split('-');const s=mmv(a),e=mmv(b);if(s!=null&&e!=null)evs.push({si,day,s,e,name:x.name,code:x.code,room:sl.room,teacher:x.teacher});}));return evs;}
-function openModal(html){closeModal();const d=document.createElement('div');d.className='modal-bg';d.id='modal';
-  d.onclick=e=>{if(e.target===d)closeModal();};d.innerHTML=`<div class="modal">${html}</div>`;document.body.appendChild(d);}
-function closeModal(){const m=document.getElementById('modal');if(m)m.remove();}
-function showGuide(){openModal(`
-  <div class="row"><div class="subj-name" style="font-size:16px">❓ Как пользоваться</div>
-    <button class="act ghost" onclick="closeModal()">✕</button></div>
-  <div class="card" style="margin:10px 0"><b>📚 Предметы</b><div class="muted" style="margin-top:4px">
-    Тапни предмет → откроются его потоки (препод, расписание, места). 🟢 зелёный — твой текущий поток, 🔴 красный — конфликт по времени (записаться нельзя). Кнопки: «Записаться», «Авто-запись» (запишет сам, как появится место), «Уведомлять».</div></div>
-  <div class="card" style="margin:10px 0"><b>🗓 Моё расписание</b><div class="muted" style="margin-top:4px">
-    Два вида: «Календарь» (недельная сетка) и «По дням». Тапни любую пару — карточка с преподом, корпусом, местами и кнопкой отмены записи. Календарь по месяцам (с датами семестра) — на «Главной».</div></div>
-  <div class="card" style="margin:10px 0"><b>🧭 Планировщик</b><div class="muted" style="margin-top:4px">
-    Подбирает расписание из всех потоков. «Учёба» — максимально сжато (меньше дней = больше выходных). «Работа» — максимум суббота, будни только утром ИЛИ вечером (на выбор). Прямо из плана можно записаться или поставить слежку.</div></div>
-  <div class="card" style="margin:10px 0"><b>🎯 Цели / слежка</b><div class="muted" style="margin-top:4px">
-    Список твоих слежек. «Авто» — бот сам запишет, когда освободится место. «Уведомл.» — просто пришлёт сообщение. Тумблер вкл/выкл. Уведомления приходят тебе в этот чат.</div></div>
-  <div class="muted" style="font-size:12px">Если что-то не обновилось — смахни мини-апп и открой заново (/app).</div>`);}
-function showClass(si){const it=MY_ITEMS[si];if(!it)return;
-  const slots=(it.slots||[]).map(sl=>`<div class="sess"><div class="t">${esc(sl.time)}</div>
-    <div>${dayRu(sl.day)} · ауд. ${esc(sl.room||'—')}${sl.building?' · '+esc(sl.building):''}</div></div>`).join('');
-  openModal(`<div class="row"><div class="subj-name" style="font-size:16px">${esc(it.name)}</div>
-      <button class="act ghost" onclick="closeModal()">✕</button></div>
-    <div class="muted" style="margin:6px 0 12px">Поток <b>${esc(it.code||'—')}</b> · ${seatBadge(it.students,it.capacity,it.free)}</div>
-    <div class="card" style="margin:0 0 12px"><div>👤 ${esc(it.teacher||'—')}</div>
-      ${it.building?`<div class="muted" style="margin-top:4px">🏢 ${esc(it.building)}</div>`:''}</div>
-    <div class="day-h">Занятия</div>${slots||'<div class="muted">—</div>'}
-    <div style="margin-top:18px;text-align:right"><button class="act danger" onclick="unselectFromModal(${si})">🗑 Отменить запись</button></div>`);
-}
-async function unselectFromModal(si){const it=MY_ITEMS[si];
-  if(!(await confirmAsync(`Отменить запись на ${it.code||'потоке'}? По предмету «${it.name}» останешься без потока.`)))return;
-  closeModal();toast('Отменяю…');
-  try{await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:it.icsid})});store.clearApi();toast('✅ Отменено');loadMy();}
-  catch(e){toast('Ошибка: '+e.message);}}
-function renderCalendar(reg){
-  const evs=slotsOf(reg);
-  if(!evs.length)return '<div class="empty">Расписание пустое.</div>';
-  let minS=Math.min(8*60,...evs.map(e=>e.s)),maxE=Math.max(20*60,...evs.map(e=>e.e));
-  minS=Math.floor(minS/60)*60; maxE=Math.ceil(maxE/60)*60;
-  const PX=0.9,HOURPX=60*PX,H=(maxE-minS)*PX;
-  const idx={MONDAY:0,TUESDAY:1,WEDNESDAY:2,THURSDAY:3,FRIDAY:4,SATURDAY:5,SUNDAY:6};
-  const todayIdx=(new Date().getDay()+6)%7;
-  let gutter='<div class="cal-corner"></div>';
-  for(let m=minS;m<maxE;m+=60)gutter+=`<div class="cal-hh" style="height:${HOURPX}px"><span>${fmtM(m)}</span></div>`;
-  let days='';
-  DAYS.forEach(([code,ru],di)=>{
-    const de=evs.filter(e=>idx[e.day]===di);
-    const evhtml=de.map(ev=>{const h=colorFor(ev.name),top=(ev.s-minS)*PX,hh=Math.max((ev.e-ev.s)*PX,26);
-      return `<div class="cal-ev" onclick="showClass(${ev.si})" style="top:${top}px;height:${hh}px;background:hsla(${h},70%,55%,.16);border-left-color:hsl(${h},70%,52%)">
-        <div class="et">${fmtM(ev.s)} – ${fmtM(ev.e)}</div><div class="en">${esc(ev.name)}</div>${ev.code?`<div class="er">${esc(ev.code)}</div>`:''}${ev.teacher?`<div class="er">${esc(ev.teacher)}</div>`:''}${ev.room?`<div class="er">ауд. ${esc(ev.room)}</div>`:''}</div>`;}).join('');
-    days+=`<div class="cal-day"><div class="cal-dh${di===todayIdx?' today':''}">${ru}</div>
-      <div class="cal-col" style="height:${H}px;background-image:repeating-linear-gradient(var(--line) 0 1px, transparent 1px ${HOURPX}px)">${evhtml}</div></div>`;
-  });
-  return `<div class="cal-wrap"><div class="cal"><div class="cal-times">${gutter}</div>${days}</div></div>`;
-}
-function renderDayList(reg){
-  const byDay={};reg.forEach((x,si)=>(x.slots||[]).forEach(sl=>{const d=(sl.day||'').toUpperCase();(byDay[d]=byDay[d]||[]).push({...sl,si,name:x.name,code:x.code,teacher:x.teacher});}));
-  let grid='';
-  DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((a,b)=>a.time.localeCompare(b.time));
-    if(ss.length)grid+=`<div class="day-h" style="margin-top:12px">${ru}</div>${ss.map(s=>`<div class="pl-item cur" style="cursor:pointer" onclick="showClass(${s.si})">
-      <div class="pl-time">${esc(s.time)}</div>
-      <div class="pl-main"><div class="pl-title">${esc(s.name)} <span class="muted" style="font-weight:600">${esc(s.code||'')}</span></div>
-        <div class="muted" style="margin-top:2px">${s.teacher?`👤 ${esc(s.teacher)} · `:''}📍 ауд. ${esc(s.room||'—')}</div></div>
-      <div class="arr">›</div></div>`).join('')}`;});
-  return grid||'<div class="empty">Расписание пустое.</div>';
-}
-// --- месяц: один месяц с пагинацией; уроки только в рамках акад. календаря ---
-let CAL_OFFSET=0;   // 0 = текущий месяц
-const acadStart=()=>ME.acad_start?new Date(ME.acad_start+'T00:00:00'):null;
-const acadEnd=()=>ME.acad_end?new Date(ME.acad_end+'T23:59:59'):null;
-const inAcad=dt=>{const s=acadStart(),e=acadEnd();return (!s||dt>=s)&&(!e||dt<=e);};
-function calShift(d){CAL_OFFSET+=d;const el=document.getElementById('cal-mount');if(el)el.innerHTML=renderMonth(MY_ITEMS);}
-// Провайдеры событий календаря. Пары — первый; Canvas (дедлайны) добавится сюда же,
-// не трогая отрисовку: достаточно вернуть [{name,label,color?}] на дату.
-const CAL_SOURCES=[
-  {id:'classes', dayItems:(dt,code,reg)=>[...new Set(slotsOf(reg).filter(e=>e.day===code).map(e=>e.name))]
-                                          .map(n=>({name:n,label:n}))},
-];
-function dayItems(dt,code,reg){
-  return CAL_SOURCES.flatMap(src=>{try{return src.dayItems(dt,code,reg)||[]}catch(e){return []}});
-}
-
-function renderMonth(reg){
-  const evs=slotsOf(reg);
-  if(!evs.length)return '<div class="empty">Расписание пустое. Запишись на потоки — появятся в календаре.</div>';
-  const now=new Date();
-  const base=new Date(now.getFullYear(),now.getMonth()+CAL_OFFSET,1),y=base.getFullYear(),m=base.getMonth();
-  const first=(new Date(y,m,1).getDay()+6)%7, dim=new Date(y,m+1,0).getDate();
-  let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="mc-h">${d}</div>`).join('');
-  for(let i=0;i<first;i++)cells+='<div></div>';
-  for(let d=1;d<=dim;d++){
-    const dt=new Date(y,m,d),code=DAYS[(dt.getDay()+6)%7][0];
-    const isToday=dt.toDateString()===now.toDateString();
-    const ok=inAcad(dt);
-    const subs=ok?dayItems(dt,code,reg).map(x=>x.name):[];
-    const dots=subs.slice(0,4).map(n=>`<span class="mdot" style="background:hsl(${colorFor(n)},70%,52%)"></span>`).join('')
-      +(subs.length>4?`<span class="mn">+${subs.length-4}</span>`:'');
-    cells+=`<div class="mc-d${subs.length?' has':''}${isToday?' today':''}${ok?'':' out'}"${subs.length?` onclick="showDay(${y},${m},${d})"`:''}>${d}
-      <div class="mdots">${dots}</div></div>`;
-  }
-  const acad=(ME.acad_start||ME.acad_end)?`<div class="muted" style="margin:8px 2px 0;font-size:12px">📚 Семестр: ${ME.acad_start||'…'} — ${ME.acad_end||'…'}</div>`:'';
-  return `<div class="cal-nav">
-      <button class="act ghost" onclick="calShift(-1)" ${CAL_OFFSET<=0?'disabled':''}>←</button>
-      <div class="m-title">${MONTHS[m]} ${y}</div>
-      <button class="act ghost" onclick="calShift(1)">→</button></div>
-    <div class="card" style="padding:12px"><div class="mc">${cells}</div>${acad}</div>`;
-}
-function showDay(y,m,d){
-  const date=new Date(y,m,d),code=DAYS[(date.getDay()+6)%7][0];
-  const list=slotsOf(MY_ITEMS).filter(e=>e.day===code).sort((a,b)=>a.s-b.s);
-  const rows=list.map((e,i)=>`<div class="sess" style="cursor:pointer" onclick="showClass(${e.si})">
-    <div class="t">${fmtM(e.s)}–${fmtM(e.e)}</div>
-    <div style="min-width:0"><div style="font-weight:700">${i+1}-я пара · ${esc(e.name)}</div>
-      <div class="muted" style="margin-top:1px">${e.teacher?`👤 ${esc(e.teacher)} · `:''}📍 ауд. ${esc(e.room||'—')}${e.code?` · ${esc(e.code)}`:''}</div></div></div>`).join('');
-  openModal(`<div class="row"><div class="subj-name" style="font-size:16px">${d} ${MONTHS[m]}, ${DAYS[(date.getDay()+6)%7][1]}</div>
-      <button class="act ghost" onclick="closeModal()">✕</button></div>
-    <div class="muted" style="margin:6px 0 12px">${list.length} ${list.length===1?'пара':'пар'}</div>
-    ${rows||'<div class="empty">В этот день пар нет 🎉</div>'}`);
-}
-function semesterBanner(){
-  if(ME.reg_closed)return `<div class="card" style="padding:11px 13px;margin-top:6px"><div class="row">
-    <div class="muted">📕 Регистрация закрыта — <b style="color:var(--text)">режим календаря</b></div>
-    <span class="badge b-amber">только просмотр</span></div></div>`;
-  if(!ME.acad_start&&!ME.acad_end)return '';
-  const now=new Date(),s=acadStart(),e=acadEnd();
-  const st=(e&&now>e)?['b-red','завершён']:((s&&now<s)?['b-amber','скоро']:['b-green','активен']);
-  return `<div class="card" style="padding:11px 13px;margin-top:6px"><div class="row">
-    <div class="muted">📚 Семестр: <b style="color:var(--text)">${esc(ME.acad_start||'…')} — ${esc(ME.acad_end||'…')}</b></div>
-    <span class="badge ${st[0]}">${st[1]}</span></div></div>`;
-}
-let MY_VIEW='cal';
-function setMyView(v){MY_VIEW=v;loadMy();}
-function loadMy(){cachedGet('/api/my',(data,fc,err)=>{
-  const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
-  const items=data.items,reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
-  MY_ITEMS=reg;
-  box.innerHTML=`<div class="tiles">
-      ${tile('Записей', reg.length, null)}
-      ${tile('Без потока', notReg.length, null)}
-      ${tile('Пар/нед', reg.reduce((n,x)=>n+(x.slots||[]).length,0), null)}</div>
-    <div class="day-h">📋 Мои записи</div>
-    ${reg.map((x,i)=>`<div class="item" onclick="showClass(${i})">
-      <div class="ic">📘</div>
-      <div class="tx"><div class="tt">${esc(x.name)}</div>
-        <div class="sb">${esc(x.code||'—')} · 👤 ${esc(x.teacher||'—')}</div></div>
-      <div class="arr">›</div></div>`).join('')||'<div class="empty">Пока нет записей.</div>'}
-    ${notReg.length?`<div class="muted" style="margin:2px 2px 12px">Без потока: ${notReg.map(x=>esc(x.name)).join(', ')}</div>`:''}
-    ${semesterBanner()}
-    <div class="modes" style="margin-top:6px">
-      <button class="act ${MY_VIEW==='cal'?'primary':'ghost'}" onclick="setMyView('cal')">🗓 Календарь</button>
-      <button class="act ${MY_VIEW==='list'?'primary':'ghost'}" onclick="setMyView('list')">📄 По дням</button></div>
-    <div id="my-sched"></div>`;
-  document.getElementById('my-sched').innerHTML=MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
-});}
-
-// ---------- PLAN ----------
-let PLAN_PROFILE='study', PLAN_WHEN='morning', PLAN_DATA=null;
-let PLAN_TEACHER='', PLAN_AVOID=new Set();
-const AVOID_DAYS=[['MONDAY','Пн'],['TUESDAY','Вт'],['WEDNESDAY','Ср'],['THURSDAY','Чт'],['FRIDAY','Пт'],['SATURDAY','Сб'],['SUNDAY','Вс']];
-function toggleAvoid(d){PLAN_AVOID.has(d)?PLAN_AVOID.delete(d):PLAN_AVOID.add(d);planView();}
-function applyTeacher(){PLAN_TEACHER=(document.getElementById('pl-teacher').value||'').trim();planView();}
-function planView(){
-  document.getElementById('view-plan').innerHTML=`
-  <div class="muted" style="margin-bottom:8px">Оптимальное расписание из <b>всех</b> потоков. Где есть места — можно записаться, где полно — поставить слежку.</div>
-  <div class="modes">
-    <button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">📚 Учёба (сжато)</button>
-    <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">💼 Работа</button></div>
-  ${PLAN_PROFILE==='work'?`<div class="modes">
-    <button class="act ${PLAN_WHEN==='morning'?'primary':'ghost'}" onclick="setWhen('morning')">🌅 Будни утром</button>
-    <button class="act ${PLAN_WHEN==='evening'?'primary':'ghost'}" onclick="setWhen('evening')">🌆 Будни вечером</button></div>`:''}
-  <div class="card" style="margin-top:8px"><div class="muted" style="margin-bottom:6px">🎚 Пожелания (не жёсткие — учитываются как приоритет)</div>
-    <label class="f">👤 Хочу к преподавателю<input id="pl-teacher" placeholder="фамилия, напр. Амреев" value="${esc(PLAN_TEACHER)}" onchange="applyTeacher()"></label>
-    <div class="muted" style="margin:6px 0 4px">🚫 Нежелательные дни</div>
-    <div class="acts" style="margin:0;flex-wrap:wrap">${AVOID_DAYS.map(d=>`<button class="act ${PLAN_AVOID.has(d[0])?'danger':'ghost'}" onclick="toggleAvoid('${d[0]}')">${PLAN_AVOID.has(d[0])?'🚫':''} ${d[1]}</button>`).join('')}</div></div>
-  <div id="plan-out"></div>`;
-  loadPlan();
-}
-function setProfile(p){PLAN_PROFILE=p;planView();}
-function setWhen(w){PLAN_WHEN=w;planView();}
-const placedList=()=>PLAN_DATA.assignment.filter(a=>!a.unplaced);
-function loadPlan(){const out=document.getElementById('plan-out');
-  const q='/api/plan?profile='+PLAN_PROFILE+(PLAN_PROFILE==='work'?'&when='+PLAN_WHEN:'')
-    +(PLAN_TEACHER?'&teacher='+encodeURIComponent(PLAN_TEACHER):'')
-    +(PLAN_AVOID.size?'&avoid_days='+[...PLAN_AVOID].join(','):'');
-  cachedGet(q,(data,fc,err)=>{
-    if(err)return out.innerHTML=errBox(err);
-    PLAN_DATA=data;
-    const placed=placedList(),unpl=data.assignment.filter(a=>a.unplaced);
-    let html=`<div class="tiles">
-        ${tile('Учебных дней', data.days.length, null)}
-        ${tile('Выходных', data.days_off, null)}
-        ${tile('Предметов', placed.length, null)}</div>
-      <div class="card" style="padding:12px 14px"><div class="muted">
-        ${PLAN_PROFILE==='work'?('💼 Для работы · будни '+(PLAN_WHEN==='evening'?'вечером':'утром')):'📚 Для учёбы (максимально сжато)'}<br>
-        Дни: <b style="color:var(--text)">${data.days.map(dayRu).join(', ')||'—'}</b>${data.unplaced?` · не вписалось: ${data.unplaced}`:''}</div>
-        ${data.capped?'<div class="muted" style="margin-top:4px">⚠️ перебор ограничен — лучший из найденных</div>':''}</div>`;
-    const byDay={};placed.forEach((a,idx)=>a.slots.forEach(sl=>{const [d,t]=sl.split(' ');(byDay[d]=byDay[d]||[]).push({t,a,idx});}));
-    DAYS.forEach(([code,ru])=>{const ss=(byDay[code]||[]).sort((x,y)=>x.t.localeCompare(y.t));
-      if(ss.length)html+=`<div class="day-h" style="margin-top:12px">${ru}</div>${ss.map(({t,a,idx})=>{
-        const state=a.current?'cur':(a.free>0?'ok':'full');
-        const tag=a.current?'<span class="badge b-blue">записан</span>':(a.free>0?`<span class="badge b-green">своб ${a.free}</span>`:'<span class="badge b-red">полно</span>');
-        return `<div class="pl-item ${state}"><div class="pl-time">${esc(t)}</div>
-          <div class="pl-main"><div class="pl-title">${esc(a.subject)} <span class="muted" style="font-weight:600">${esc(a.code||'')}</span> ${tag}</div>
-            ${a.teacher?`<div class="muted" style="margin-top:2px">👤 ${esc(a.teacher)}</div>`:''}
-            <div class="acts">${planActions(idx,a)}</div></div></div>`;}).join('')}`;});
-    if(unpl.length)html+=`<div class="card" style="margin-top:12px"><div class="muted">Не удалось вписать без конфликта: ${unpl.map(a=>esc(a.subject)).join(', ')}</div></div>`;
-    out.innerHTML=html;
-  });
-}
-function planActions(idx,a){
-  if(a.current) return '<span class="muted" style="font-size:12px">уже на этом потоке</span>';
-  if(a.free>0) return `<button class="act primary" onclick='planReg(${idx})'>Записаться</button>
-    <button class="act ghost" onclick='planWatch(${idx},true)'>Авто-слежка</button>`;
-  return `<button class="act ghost" onclick='planWatch(${idx},true)'>Авто-слежка</button>
-    <button class="act ghost" onclick='planWatch(${idx},false)'>Уведомлять</button>`;
-}
-async function planReg(idx){const a=placedList()[idx];
-  if(!(await confirmAsync(`Снять с текущего потока и записать на ${a.code}?`)))return;toast('Регистрирую…');
-  try{const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:a.icsid,curriculum_id:a.curriculum_id,stream_id:a.stream_id,old_stream_id:a.current_stream_id,label:a.code,subject_id:a.subject_id,study_years_id:a.study_years_id,period:a.period})});
-    toast(r.ok?('✅ '+r.message):('⚠️ '+r.message));store.clearApi();if(r.ok)loadPlan();
-  }catch(e){toast('Ошибка: '+e.message);}}
-async function planWatch(idx,auto){const a=placedList()[idx];toast('Добавляю слежку…');
-  try{await api('/api/targets',{method:'POST',body:JSON.stringify({name:a.subject,curriculum_id:a.curriculum_id,icsid:a.icsid,subject_id:a.subject_id,study_years_id:a.study_years_id,period:a.period,current_stream_id:a.current_stream_id,stream_id:a.stream_id,stream_code:a.code,auto_register:auto})});
-    store.clearApi();toast(auto?'🎯 Слежу — запишу автоматически':'🔔 Слежу — пришлю уведомление');
-  }catch(e){toast('Ошибка: '+e.message);}}
-
-// ---------- TARGETS ----------
-function nnsCard(){return `<div class="card"><div class="row">
-  <div><div class="subj-name">🆕 Новые потоки</div>
-    <div class="muted">Уведомлять, когда по любому предмету добавят потоки</div></div>
-  <label class="switch"><input type="checkbox" ${ME.notify_new_streams!==false?'checked':''} onchange="setNewStreams(this.checked)"><span class="slider"></span></label></div>
-  <div class="row" style="margin-top:10px"><div><b>⏰ Напоминания о парах</b>
-    <div class="muted" style="margin-top:2px">Придёт за 15 минут до начала пары</div></div>
-  <label class="switch"><input type="checkbox" ${ME.remind!==false?'checked':''} onchange="setRemind(this.checked)"><span class="slider"></span></label></div></div>`;}
-async function setRemind(on){try{await api('/api/settings',{method:'POST',body:JSON.stringify({remind:on})});ME.remind=on;toast(on?'⏰ Напоминания включены':'Напоминания выключены');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
-async function setNewStreams(on){try{await api('/api/settings',{method:'POST',body:JSON.stringify({notify_new_streams:on})});ME.notify_new_streams=on;toast(on?'Уведомления о новых потоках включены':'Выключены');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
-function loadTargets(){cachedGet('/api/targets',(data,fc,err)=>{
-  const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
-  const {targets,status,prefix}=data;
-  const list = targets.length ? targets.map(t=>{const isSubj=t.kind==='subject';
-    const cls='card tgt '+(!t.enabled?'off':(isSubj?'notify':(t.auto_register?'auto':'notify')));
-    return `<div class="${cls}">
-    <div class="row"><div style="min-width:0"><div class="subj-name">${esc(t.name||t.stream_code)}</div>
-      <div class="muted" style="margin-top:2px">${isSubj?'<span class="badge b-violet">🔔 любой поток</span>':`<span class="badge ${t.auto_register?'b-violet':'b-blue'}">${t.auto_register?'авто-запись':'уведомление'}</span> <span class="pill">${esc(t.stream_code||t.stream_id||'—')}</span>`}</div></div>
-      <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label></div>
-    <div class="row" style="margin-top:11px"><span class="muted" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(status[(prefix||'')+t.id]||'—')}</span>
-      <div class="acts" style="margin:0">
-        ${isSubj?'':`<button class="act ${t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},true)'>Авто</button>
-        <button class="act ${!t.auto_register?'primary':'ghost'}" onclick='setMode(${JSON.stringify(t.id)},false)'>Уведомл.</button>`}
-        <button class="act danger" onclick='delTarget(${JSON.stringify(t.id)})'>Удалить</button></div></div>
-  </div>`;}).join('') : '<div class="empty">Слежек нет.<br>Добавь на вкладке «Предметы».</div>';
-  box.innerHTML = nnsCard() + list;
-});}
-async function toggleTarget(id,on){try{await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});store.clearApi();toast(on?'Включено':'Выключено');}catch(e){toast('Ошибка: '+e.message);loadTargets();}}
-async function setMode(id,auto){try{await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});store.clearApi();toast(auto?'Режим: авто':'Режим: уведомление');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
-async function delTarget(id){if(!(await confirmAsync('Удалить цель?')))return;try{await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})});store.clearApi();toast('Удалено');loadTargets();}catch(e){toast('Ошибка: '+e.message);}}
-
-// ---------- ADMIN: тумблеры функций (глобально / по юзеру) ----------
-function featChips(tgId,f){
-  const names=ADMIN_DATA.feature_names||{};
-  const g=ADMIN_DATA.features_global||{};
-  return `<div class="acts" style="margin:8px 0 0;flex-wrap:wrap">`+Object.keys(names).map(k=>{
-    const on=!!f[k], offByGlobal=tgId&&!g[k];
-    return `<button class="act ${on?'primary':'ghost'}" ${offByGlobal?'disabled style="opacity:.45"':''}
-      onclick='toggleFeat(${tgId===null?'null':tgId},${JSON.stringify(k)},${!on})'
-      title="${offByGlobal?'выключено глобально':''}">${on?'✅':'⛔'} ${esc(names[k])}</button>`;
-  }).join('')+`</div>`;
-}
-async function toggleFeat(tgId,key,val){
   try{
-    const r=await api('/api/admin/features',{method:'POST',
-      body:JSON.stringify({tg_id:tgId,features:{[key]:val}})});
-    if(tgId===null)ADMIN_DATA.features_global=r.features;
-    if(String(tgId)===String(ME.tg_id))ADMIN_DATA.features_me=r.features;
-    const u=(ADMIN_DATA.users||[]).find(x=>String(x.tg_id)===String(tgId));
-    if(u)u.features=r.features;
-    toast((val?'✅ включено: ':'⛔ выключено: ')+(ADMIN_DATA.feature_names[key]||key));
-    renderAdmin();
+    const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:s.icsid,curriculum_id:s.curriculum_id,stream_id:st.id,old_stream_id:s.current_stream_id,label:st.code,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period})});
+    toast(r.ok?('Запись выполнена: '+r.message):('Внимание: '+r.message));
+    if(r.ok)refreshSubjects();
   }catch(e){toast('Ошибка: '+e.message);}
 }
 
-// ---------- ADMIN (под-табы) ----------
+async function unselectReg(i){
+  const s=SUBJECTS[i];
+  if(!(await confirmAsync(`Отменить запись на ${s.current_stream_code||'текущий поток'}?`)))return;
+  toast('Отменяю запись…');
+  try{
+    await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:s.icsid})});
+    toast('Запись отменена');
+    refreshSubjects();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+async function watch(i,j,auto){
+  const {s,st}=subjStream(i,j);
+  toast('Устанавливаю слежку…');
+  try{
+    await api('/api/targets',{method:'POST',body:JSON.stringify({name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id,stream_id:st.id,stream_code:st.code,auto_register:auto})});
+    store.clearApi();await refreshWatched();reopen(i);
+    toast(auto?'Слежка установлена — запишем автоматически':'Слежка установлена — пришлем уведомление');
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+async function watchSubject(i){
+  const s=SUBJECTS[i];toast('Ставлю слежку за открытием потоков…');
+  try{
+    await api('/api/targets',{method:'POST',body:JSON.stringify({kind:'subject',name:s.name,curriculum_id:s.curriculum_id,icsid:s.icsid,subject_id:s.subject_id,study_years_id:s.study_years_id,period:s.period,current_stream_id:s.current_stream_id})});
+    store.clearApi();await refreshWatched();reopen(i);
+    toast('Уведомим, как только откроется любой поток');
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+// ============================================================
+// 3. МОЁ РАСПИСАНИЕ (MY SCHEDULE & CALENDAR)
+// ============================================================
+let MY_ITEMS=[];
+let MY_VIEW='cal';
+const mmv=t=>{if(!t)return null;const p=t.trim().split(':');return p.length<2?null:parseInt(p[0])*60+parseInt(p[1]);};
+const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+
+function setMyView(v){MY_VIEW=v;loadMy();}
+
+function loadMy(){
+  cachedGet('/api/my',(data,fc,err)=>{
+    const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
+    const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
+    MY_ITEMS=reg;
+
+    box.innerHTML=`
+      <div class="tiles">
+        ${tile('Записей', reg.length, null, 'book')}
+        ${tile('Без потока', notReg.length, null, 'info')}
+        ${tile('Пар в нед.', reg.reduce((n,x)=>n+(x.slots||[]).length,0), null, 'calendar')}
+      </div>
+      <div class="row" style="margin:8px 0 10px">
+        <div style="font-weight:800;font-size:16px">${ic('book')} Мои предметы и группы</div>
+        <div class="modes" style="margin:0">
+          <button class="act ${MY_VIEW==='cal'?'primary':'ghost'} btn-sm" onclick="setMyView('cal')">${ic('calendar')} Календарь</button>
+          <button class="act ${MY_VIEW==='list'?'primary':'ghost'} btn-sm" onclick="setMyView('list')">${ic('compass')} По дням</button>
+        </div>
+      </div>
+      ${reg.map((x,i)=>`
+        <div class="pl-item cur" style="cursor:pointer" onclick="showClass(${i})">
+          <div class="pl-main">
+            <div class="pl-title">${esc(x.name)}</div>
+            <div class="muted" style="margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+              <span class="badge b-blue">${esc(x.code||'—')}</span>
+              ${x.teacher?`<span>${ic('user','ic-sm')} ${esc(x.teacher)}</span>`:''}
+            </div>
+          </div>
+          <div class="chev">${ic('chevronRight')}</div>
+        </div>
+      `).join('')||`<div class="empty">${ic('book','ic-lg')}<br>Вы пока не записаны ни на один поток.</div>`}
+      
+      ${semesterBanner()}
+      <div id="my-sched" style="margin-top:14px"></div>
+    `;
+    document.getElementById('my-sched').innerHTML=MY_VIEW==='cal'?renderCalendar(reg):renderDayList(reg);
+  });
+}
+
+function showClass(i){
+  const item=MY_ITEMS[i];if(!item)return;
+  openModal(`
+    <div class="row" style="margin-bottom:12px">
+      <div class="subj-name" style="font-size:16px">${esc(item.name)}</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="muted" style="margin-bottom:6px">Поток: <b style="color:var(--text)">${esc(item.code||'—')}</b></div>
+      ${item.teacher?`<div class="muted" style="margin-bottom:6px">Преподаватель: <b style="color:var(--text)">${esc(item.teacher)}</b></div>`:''}
+      <div class="muted">Занятий в неделю: <b>${(item.slots||[]).length}</b></div>
+    </div>
+    <div class="day-h" style="margin:12px 0 6px">Расписание занятий</div>
+    ${(item.slots||[]).map(sl=>`
+      <div class="pl-item cur">
+        <div class="pl-time">${dayRu(sl.day)} · ${esc(sl.time||'')}</div>
+        <div class="pl-main">
+          <div class="pl-title">Аудитория: ${esc(sl.room||'—')}</div>
+        </div>
+      </div>
+    `).join('')}
+    <div style="margin-top:16px;display:flex;gap:8px">
+      <button class="act danger" style="flex:1" onclick='closeModal();unselectRegModal(${i})'>${ic('trash')} Отменить запись</button>
+    </div>
+  `);
+}
+
+async function unselectRegModal(i){
+  const item=MY_ITEMS[i];
+  if(!(await confirmAsync(`Отменить запись на ${item.name} (${item.code})?`)))return;
+  toast('Отменяю запись…');
+  try{
+    await api('/api/unselect',{method:'POST',body:JSON.stringify({icsid:item.icsid})});
+    toast('Запись отменена');
+    store.clearApi();
+    loadMy();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+function semesterBanner(){
+  if(ME.reg_closed)return `<div class="card" style="padding:12px 14px;margin-top:10px;background:color-mix(in srgb,var(--warning) 8%,var(--surface));border-color:var(--warning)"><div class="row">
+    <div class="muted">Режим календаря (регистрация закрыта)</div>
+    <span class="badge b-amber">Только просмотр</span></div></div>`;
+  if(!ME.acad_start&&!ME.acad_end)return '';
+  return `<div class="card" style="padding:12px 14px;margin-top:10px"><div class="row">
+    <div class="muted">Семестр: <b style="color:var(--text)">${esc(ME.acad_start||'…')} — ${esc(ME.acad_end||'…')}</b></div>
+    <span class="badge b-green">Активен</span></div></div>`;
+}
+
+function renderDayList(reg){
+  const byDay={};
+  reg.forEach((x,i)=>(x.slots||[]).forEach(sl=>{
+    const d=(sl.day||'').toUpperCase();
+    (byDay[d]=byDay[d]||[]).push({...sl,i,name:x.name,code:x.code,teacher:x.teacher});
+  }));
+  let html='';
+  DAYS.forEach(([code,ru])=>{
+    const ss=(byDay[code]||[]).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+    if(!ss.length)return;
+    html+=`<div style="font-weight:750;font-size:13.5px;color:var(--text-2);margin:16px 2px 8px">${ru} (${ss.length})</div>`+
+      ss.map(e=>`
+        <div class="pl-item cur" style="cursor:pointer" onclick="showClass(${e.i})">
+          <div class="pl-time">${esc(e.time||'')}</div>
+          <div class="pl-main">
+            <div class="pl-title">${esc(e.name)} <span class="muted" style="font-weight:600">(${esc(e.code||'')})</span></div>
+            <div class="muted" style="margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+              ${e.teacher?`<span>${ic('user','ic-sm')} ${esc(e.teacher)}</span>`:''}
+              <span>${ic('map','ic-sm')} ауд. ${esc(e.room||'—')}</span>
+            </div>
+          </div>
+          <div class="chev">${ic('chevronRight')}</div>
+        </div>
+      `).join('');
+  });
+  return html||`<div class="empty">${ic('calendar','ic-lg')}<br>Расписание пусто.</div>`;
+}
+
+function renderCalendar(reg){
+  const slots=[];
+  reg.forEach((x,i)=>(x.slots||[]).forEach(sl=>{
+    const day=(sl.day||'').toUpperCase();
+    const [a,b]=(sl.time||'').split('-');
+    const s=mmv(a),e=mmv(b);
+    if(s!=null&&e!=null) slots.push({i,day,s,e,name:x.name,code:x.code,room:sl.room,teacher:x.teacher});
+  }));
+  if(!slots.length) return `<div class="empty">${ic('calendar','ic-lg')}<br>Занятий пока нет.</div>`;
+  
+  const minM=Math.min(8*60,...slots.map(x=>x.s)), maxM=Math.max(18*60,...slots.map(x=>x.e));
+  const startH=Math.floor(minM/60), endH=Math.ceil(maxM/60), totH=endH-startH;
+  const H_PX=56;
+
+  let hCols='';
+  for(let h=startH;h<=endH;h++){
+    hCols+=`<div class="cal-hh" style="height:${H_PX}px"><span>${String(h).padStart(2,'0')}:00</span></div>`;
+  }
+
+  const ti=(new Date().getDay()+6)%7;
+  let dCols='';
+  DAYS.forEach(([code,ru],di)=>{
+    const evs=slots.filter(x=>x.day===code);
+    let evHtml='';
+    evs.forEach(e=>{
+      const top=((e.s-startH*60)/60)*H_PX;
+      const h=Math.max(24,((e.e-e.s)/60)*H_PX);
+      evHtml+=`
+        <div class="cal-ev" style="top:${top}px;height:${h}px;border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))" onclick="showClass(${e.i})">
+          <div class="et">${fmtM(e.s)}–${fmtM(e.e)}</div>
+          <div class="en" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
+          <div class="er">${esc(e.room||'—')} · ${esc(e.code||'')}</div>
+        </div>`;
+    });
+
+    dCols+=`
+      <div class="cal-day">
+        <div class="cal-dh ${di===ti?'today':''}">${ru}</div>
+        <div class="cal-col" style="height:${totH*H_PX}px">${evHtml}</div>
+      </div>`;
+  });
+
+  return `<div class="cal-wrap"><div class="cal"><div class="cal-times"><div class="cal-corner"></div>${hCols}</div>${dCols}</div></div>`;
+}
+
+function renderMonth(reg){
+  const now=new Date(), y=now.getFullYear(), m=now.getMonth();
+  const first=new Date(y,m,1), daysInM=new Date(y,m+1,0).getDate();
+  const startDay=(first.getDay()+6)%7;
+  const todayD=now.getDate();
+
+  const byDayCode={};
+  reg.forEach((x,i)=>(x.slots||[]).forEach(sl=>{
+    const d=(sl.day||'').toUpperCase();
+    (byDayCode[d]=byDayCode[d]||[]).push({...sl,i,name:x.name,code:x.code});
+  }));
+
+  let daysHtml='';
+  for(let i=0;i<startDay;i++){daysHtml+=`<div class="mc-d" style="opacity:0.25"></div>`;}
+  for(let d=1;d<=daysInM;d++){
+    const curDate=new Date(y,m,d);
+    const dayCode=DAYS[(curDate.getDay()+6)%7][0];
+    const evs=byDayCode[dayCode]||[];
+    const isToday=d===todayD;
+    daysHtml+=`
+      <div class="mc-d ${evs.length?'has':''} ${isToday?'today':''}" onclick="showDayModal(${d},${m},${y})">
+        <div>${d}</div>
+        <div class="mdots">${evs.slice(0,3).map(()=>`<span class="mdot" style="background:${isToday?'#fff':'var(--accent)'}"></span>`).join('')}</div>
+      </div>`;
+  }
+
+  return `
+    <div class="card" style="padding:12px 14px">
+      <div style="font-weight:750;font-size:14px;margin-bottom:8px;text-align:center">${MONTHS[m]} ${y}</div>
+      <div class="mc">
+        ${DAYS.map(d=>`<div class="mc-h">${d[1]}</div>`).join('')}
+        ${daysHtml}
+      </div>
+    </div>`;
+}
+
+function showDayModal(d,m,y){
+  const curDate=new Date(y,m,d);
+  const dayCode=DAYS[(curDate.getDay()+6)%7][0];
+  const list=[];
+  MY_ITEMS.forEach((x,i)=>(x.slots||[]).forEach(sl=>{
+    if((sl.day||'').toUpperCase()===dayCode){
+      list.push({...sl,i,name:x.name,code:x.code,teacher:x.teacher});
+    }
+  }));
+  list.sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+
+  openModal(`
+    <div class="row" style="margin-bottom:12px">
+      <div class="subj-name" style="font-size:16px">${d} ${MONTHS[m]}, ${DAYS[(curDate.getDay()+6)%7][1]}</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div class="muted" style="margin-bottom:12px">Занятий в этот день: <b>${list.length}</b></div>
+    ${list.length?list.map(e=>`
+      <div class="pl-item cur" style="cursor:pointer" onclick="closeModal();showClass(${e.i})">
+        <div class="pl-time">${esc(e.time||'')}</div>
+        <div class="pl-main">
+          <div class="pl-title">${esc(e.name)} <span class="muted">(${esc(e.code||'')})</span></div>
+          <div class="muted" style="margin-top:2px">${e.teacher?`👤 ${esc(e.teacher)} · `:''}ауд. ${esc(e.room||'—')}</div>
+        </div>
+      </div>
+    `).join(''):`<div class="empty">${ic('sparkle','ic-lg')}<br>В этот день занятий нет</div>`}
+  `);
+}
+
+// ============================================================
+// 4. ПЛАНИРОВЩИК (PLANNER & OPTIMIZER)
+// ============================================================
+let PLAN_PROFILE='study', PLAN_WHEN='morning', PLAN_DATA=null;
+let PLAN_TEACHER='', PLAN_AVOID=new Set();
+
+function setProfile(p){PLAN_PROFILE=p;planView();}
+function setWhen(w){PLAN_WHEN=w;planView();}
+function toggleAvoid(d){PLAN_AVOID.has(d)?PLAN_AVOID.delete(d):PLAN_AVOID.add(d);planView();}
+function applyTeacher(){PLAN_TEACHER=(document.getElementById('pl-teacher').value||'').trim();planView();}
+
+function planView(){
+  document.getElementById('view-plan').innerHTML=`
+    <div class="muted" style="margin-bottom:12px">Автоматический расчет оптимального расписания из всех возможных комбинаций потоков.</div>
+    <div class="modes" style="margin-bottom:10px">
+      <button class="act ${PLAN_PROFILE==='study'?'primary':'ghost'}" onclick="setProfile('study')">${ic('book')} Учёба (без окон)</button>
+      <button class="act ${PLAN_PROFILE==='work'?'primary':'ghost'}" onclick="setProfile('work')">${ic('briefcase')} Для работы</button>
+    </div>
+    ${PLAN_PROFILE==='work'?`
+      <div class="modes" style="margin-bottom:10px">
+        <button class="act ${PLAN_WHEN==='morning'?'primary':'ghost'}" onclick="setWhen('morning')">Будни: Утром</button>
+        <button class="act ${PLAN_WHEN==='evening'?'primary':'ghost'}" onclick="setWhen('evening')">Будни: Вечером</button>
+      </div>`:''}
+    <div class="card" style="margin-bottom:12px">
+      <div style="font-weight:750;font-size:14px;margin-bottom:8px">${ic('sliders')} Дополнительные фильтры</div>
+      <label class="f">Предпочтительный преподаватель
+        <input id="pl-teacher" placeholder="Фамилия преподавателя" value="${esc(PLAN_TEACHER)}" onchange="applyTeacher()">
+      </label>
+      <div class="muted" style="margin:8px 0 6px">Нежелательные дни недели:</div>
+      <div class="acts" style="margin:0;flex-wrap:wrap">
+        ${DAYS.map(d=>`<button class="act ${PLAN_AVOID.has(d[0])?'danger':'ghost'} btn-sm" onclick="toggleAvoid('${d[0]}')">${PLAN_AVOID.has(d[0])?ic('x','ic-sm'):''} ${d[1]}</button>`).join('')}
+      </div>
+    </div>
+    <div id="plan-out"><div class="empty"><span class="spin"></span> Подбираю оптимальные варианты…</div></div>
+  `;
+  loadPlan();
+}
+
+function loadPlan(){
+  const out=document.getElementById('plan-out');
+  const q='/api/plan?profile='+PLAN_PROFILE+(PLAN_PROFILE==='work'?'&when='+PLAN_WHEN:'')
+    +(PLAN_TEACHER?'&teacher='+encodeURIComponent(PLAN_TEACHER):'')
+    +(PLAN_AVOID.size?'&avoid_days='+[...PLAN_AVOID].join(','):'');
+
+  cachedGet(q,(data,fc,err)=>{
+    if(err)return out.innerHTML=errBox(err);
+    PLAN_DATA=data;
+    const placed=data.assignment.filter(a=>!a.unplaced), unpl=data.assignment.filter(a=>a.unplaced);
+
+    let html=`
+      <div class="tiles">
+        ${tile('Учебных дней', data.days.length, null, 'calendar')}
+        ${tile('Выходных', data.days_off, null, 'sparkle')}
+        ${tile('Предметов', placed.length, null, 'book')}
+      </div>
+      <div class="card" style="padding:12px 14px;margin-bottom:14px">
+        <div class="muted">
+          Выбран профиль: <b style="color:var(--text)">${PLAN_PROFILE==='work'?'Для совмещения с работой':'Для компактной учёбы'}</b><br>
+          Учебные дни: <b style="color:var(--text)">${data.days.map(dayRu).join(', ')||'—'}</b>
+        </div>
+      </div>
+    `;
+
+    const byDay={};
+    placed.forEach((a,idx)=>a.slots.forEach(sl=>{
+      const [d,t]=sl.split(' ');
+      (byDay[d]=byDay[d]||[]).push({t,a,idx});
+    }));
+
+    DAYS.forEach(([code,ru])=>{
+      const ss=(byDay[code]||[]).sort((x,y)=>x.t.localeCompare(y.t));
+      if(!ss.length)return;
+      html+=`<div style="font-weight:750;font-size:13.5px;color:var(--text-2);margin:14px 2px 8px">${ru}</div>`+
+        ss.map(({t,a,idx})=>{
+          const state=a.current?'cur':(a.free>0?'ok':'full');
+          const tag=a.current?`<span class="badge b-blue">${ic('check','ic-sm')} Записан</span>`:
+            (a.free>0?`<span class="badge b-green">${ic('check','ic-sm')} Своб ${a.free}</span>`:`<span class="badge b-red">${ic('x','ic-sm')} Мест нет</span>`);
+          return `
+            <div class="pl-item ${state}">
+              <div class="pl-time">${esc(t)}</div>
+              <div class="pl-main">
+                <div class="pl-title">${esc(a.subject)} <span class="muted">(${esc(a.code||'')})</span> ${tag}</div>
+                ${a.teacher?`<div class="muted" style="margin-top:2px">${ic('user','ic-sm')} ${esc(a.teacher)}</div>`:''}
+                <div class="acts">
+                  ${a.current?'<span class="pill">Уже на этом потоке</span>':
+                    (a.free>0?`<button class="act primary btn-sm" onclick='planReg(${idx})'>${ic('check')} Записаться</button>
+                               <button class="act ghost btn-sm" onclick='planWatch(${idx},true)'>${ic('bolt')} Авто-слежка</button>`:
+                             `<button class="act primary btn-sm" onclick='planWatch(${idx},true)'>${ic('bolt')} Авто-слежка</button>
+                               <button class="act ghost btn-sm" onclick='planWatch(${idx},false)'>${ic('bell')} Уведомлять</button>`)}
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+    });
+
+    if(unpl.length){
+      html+=`<div class="card" style="border:1px solid var(--danger);margin-top:12px"><div class="muted" style="color:var(--danger)">
+        Не удалось подобрать вариант без пересечений: <b>${unpl.map(a=>esc(a.subject)).join(', ')}</b>
+      </div></div>`;
+    }
+    out.innerHTML=html;
+  });
+}
+
+async function planReg(idx){
+  const a=PLAN_DATA.assignment.filter(x=>!x.unplaced)[idx];
+  if(!(await confirmAsync(`Снять с текущего потока и записать на ${a.code}?`)))return;
+  toast('Регистрирую…');
+  try{
+    const r=await api('/api/register',{method:'POST',body:JSON.stringify({icsid:a.icsid,curriculum_id:a.curriculum_id,stream_id:a.stream_id,old_stream_id:a.current_stream_id,label:a.code,subject_id:a.subject_id,study_years_id:a.study_years_id,period:a.period})});
+    toast(r.ok?('Запись выполнена: '+r.message):('Внимание: '+r.message));
+    store.clearApi();
+    if(r.ok)loadPlan();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+async function planWatch(idx,auto){
+  const a=PLAN_DATA.assignment.filter(x=>!x.unplaced)[idx];
+  toast('Устанавливаю слежку…');
+  try{
+    await api('/api/targets',{method:'POST',body:JSON.stringify({name:a.subject,curriculum_id:a.curriculum_id,icsid:a.icsid,subject_id:a.subject_id,study_years_id:a.study_years_id,period:a.period,current_stream_id:a.current_stream_id,stream_id:a.stream_id,stream_code:a.code,auto_register:auto})});
+    store.clearApi();
+    toast(auto?'Авто-слежка установлена':'Слежка установлена');
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+// ============================================================
+// 5. ЦЕЛИ И УПРАВЛЕНИЕ ЦЕПОЧКАМИ (TARGETS TAB)
+// ============================================================
+function nnsCard(){
+  return `
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="subj-name">${ic('bell')} Новые потоки</div>
+          <div class="muted">Уведомлять при открытии новых потоков по любому предмету</div>
+        </div>
+        <label class="switch"><input type="checkbox" ${ME.notify_new_streams!==false?'checked':''} onchange="setNewStreams(this.checked)"><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+        <div>
+          <div class="subj-name">${ic('clock')} Напоминания о парах</div>
+          <div class="muted">Бот пришлет сообщение за 15 минут до начала пары</div>
+        </div>
+        <label class="switch"><input type="checkbox" ${ME.remind!==false?'checked':''} onchange="setRemind(this.checked)"><span class="slider"></span></label>
+      </div>
+    </div>`;
+}
+
+async function setRemind(on){
+  try{
+    await api('/api/settings',{method:'POST',body:JSON.stringify({remind:on})});
+    ME.remind=on;
+    toast(on?'Напоминания включены':'Напоминания отключены');
+  }catch(e){toast('Ошибка: '+e.message);loadTargets();}
+}
+
+async function setNewStreams(on){
+  try{
+    await api('/api/settings',{method:'POST',body:JSON.stringify({notify_new_streams:on})});
+    ME.notify_new_streams=on;
+    toast(on?'Уведомления о новых потоках включены':'Отключены');
+  }catch(e){toast('Ошибка: '+e.message);loadTargets();}
+}
+
+function loadTargets(){
+  cachedGet('/api/targets',(data,fc,err)=>{
+    const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
+    const {targets,status,prefix}=data;
+    
+    const list = targets.length ? targets.map(t=>{
+      const isSubj=t.kind==='subject';
+      const hasChain=Array.isArray(t.chain)&&t.chain.length>0;
+      const statusText = status[(prefix||'')+t.id] || 'Ожидание проверки…';
+      const isEnrolled = statusText.includes('записан');
+
+      // Формируем шаги цепочки
+      const pipelineSteps = [
+        { num: 1, code: t.stream_code || t.stream_id, isMain: true }
+      ];
+      (t.chain||[]).forEach((ch, idx)=>{
+        pipelineSteps.push({ num: idx + 2, code: ch.stream_code || ch.stream_id, isMain: false });
+      });
+      if(t.fallback_any){
+        pipelineSteps.push({ num: 'any', code: 'любой свободный', isMain: false });
+      }
+
+      return `
+        <div class="card ${t.enabled?'':'card-off'}" style="border-left:4px solid ${t.enabled?(t.auto_register?'var(--accent)':'var(--info)'):'var(--line)'}">
+          <div class="row">
+            <div style="min-width:0">
+              <div class="subj-name">${esc(t.name||t.stream_code)}</div>
+              <div class="muted" style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${isSubj?`<span class="badge b-violet">${ic('bell','ic-sm')} Отслеживание открытия</span>`:
+                  `<span class="badge ${t.auto_register?'b-violet':'b-blue'}">
+                    <span class="pulse-dot ${t.auto_register?'violet':'amber'}"></span>
+                    ${t.auto_register?`${ic('bolt','ic-sm')} Авто-запись`:`${ic('bell','ic-sm')} Уведомление`}
+                   </span>
+                   ${hasChain?`<span class="badge b-blue">${ic('layers','ic-sm')} Цепочка: ${pipelineSteps.length} вар.</span>`:''}`}
+              </div>
+            </div>
+            <label class="switch"><input type="checkbox" ${t.enabled?'checked':''} onchange='toggleTarget(${JSON.stringify(t.id)},this.checked)'><span class="slider"></span></label>
+          </div>
+
+          ${!isSubj?`
+            <div class="chain-pipeline">
+              <div style="font-size:11.5px;font-weight:750;color:var(--text-2);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.04em">
+                Порядок приоритета:
+              </div>
+              ${pipelineSteps.map(st=>`
+                <div class="chain-step-row">
+                  <span class="chain-step-node ${isEnrolled?'done':'waiting'}">${st.num}</span>
+                  <span class="chain-step-title">${esc(st.code)}</span>
+                  ${st.isMain?'<span class="pill" style="font-size:10px">#1 Главный</span>':''}
+                </div>
+              `).join('')}
+            </div>
+          `:''}
+
+          <div class="row" style="margin-top:10px">
+            <div class="muted" style="font-size:12.5px;display:flex;align-items:center;gap:5px">
+              ${ic('info','ic-sm')} <span>${esc(statusText)}</span>
+            </div>
+          </div>
+
+          <div class="acts" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            ${!isSubj?`
+              <button class="act ghost btn-sm" onclick='openTargetEditModal(${JSON.stringify(t)})'>${ic('sliders')} Изменить приоритеты</button>
+              <button class="act ${t.auto_register?'ghost':'primary'} btn-sm" onclick='setMode(${JSON.stringify(t.id)},${!t.auto_register})'>
+                ${t.auto_register?`${ic('bell')} Режим: Уведомление`:`${ic('bolt')} Режим: Авто-запись`}
+              </button>
+            `:''}
+            <button class="act danger btn-sm" onclick='delTarget(${JSON.stringify(t.id)})'>${ic('trash')} Удалить</button>
+          </div>
+        </div>`;
+    }).join('') : `<div class="empty">${ic('target','ic-lg')}<br>Активных слежек пока нет.<br>Добавьте нужные потоки на вкладке «Предметы».</div>`;
+
+    box.innerHTML = nnsCard() + list;
+  });
+}
+
+function openTargetEditModal(target){
+  // Собираем массив цепочки для модалки
+  const items = [
+    { stream_id: target.stream_id, stream_code: target.stream_code }
+  ];
+  (target.chain||[]).forEach(c=>items.push({ stream_id: c.stream_id, stream_code: c.stream_code }));
+
+  openModal(`
+    <div class="row" style="margin-bottom:12px">
+      <div class="subj-name" style="font-size:16px">${ic('sliders')} Приоритеты: ${esc(target.name)}</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div id="target-edit-body">
+      ${renderTargetEditContent(target, items, !!target.fallback_any)}
+    </div>
+  `);
+}
+
+function renderTargetEditContent(target, items, fallbackAny){
+  return `
+    <div class="chain-list" id="tgt-edit-list">
+      ${items.map((it, idx)=>`
+        <div class="chain-item" data-idx="${idx}">
+          <div class="chain-num">${idx+1}</div>
+          <div class="chain-info">
+            <div class="chain-code">${esc(it.stream_code||it.stream_id)}</div>
+            <div class="chain-sub">${idx===0?'Основной приоритетный выбор':`Запасной вариант #${idx+1}`}</div>
+          </div>
+          <div class="chain-reorder">
+            <button class="chain-btn-move" ${idx===0?'disabled':''} onclick="targetStepMove(${JSON.stringify(target.id)},${idx},-1)">${ic('up')}</button>
+            <button class="chain-btn-move" ${idx===items.length-1?'disabled':''} onclick="targetStepMove(${JSON.stringify(target.id)},${idx},1)">${ic('down')}</button>
+            <button class="chain-btn-del" ${items.length<=1?'disabled':''} onclick="targetStepRemove(${JSON.stringify(target.id)},${idx})">${ic('trash')}</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="chain-toggle-row" onclick="targetToggleFallback(${JSON.stringify(target.id)})">
+      <label class="switch"><input type="checkbox" ${fallbackAny?'checked':''} readonly><span class="slider"></span></label>
+      <div>
+        <div class="chain-toggle-label">Иначе любой свободный поток</div>
+        <div class="chain-toggle-sub">Если все выбранные заняты — записать на любой открытый</div>
+      </div>
+    </div>
+
+    <div class="acts" style="margin-top:16px">
+      <button class="act primary" style="flex:1" onclick="saveTargetEdit(${JSON.stringify(target.id)})">${ic('check')} Сохранить изменения</button>
+    </div>
+  `;
+}
+
+let TARGET_EDIT_STATE = {};
+function getTargetEditItems(tid, target){
+  if(!TARGET_EDIT_STATE[tid]){
+    TARGET_EDIT_STATE[tid] = {
+      items: [{ stream_id: target.stream_id, stream_code: target.stream_code }].concat(target.chain||[]),
+      fallbackAny: !!target.fallback_any,
+      target: target
+    };
+  }
+  return TARGET_EDIT_STATE[tid];
+}
+
+function targetStepMove(tid, idx, dir){
+  const st = TARGET_EDIT_STATE[tid]; if(!st) return;
+  const targetIdx = idx + dir;
+  if(targetIdx < 0 || targetIdx >= st.items.length) return;
+  const tmp = st.items[idx];
+  st.items[idx] = st.items[targetIdx];
+  st.items[targetIdx] = tmp;
+  const body = document.getElementById('target-edit-body');
+  if(body) body.innerHTML = renderTargetEditContent(st.target, st.items, st.fallbackAny);
+}
+
+function targetStepRemove(tid, idx){
+  const st = TARGET_EDIT_STATE[tid]; if(!st || st.items.length <= 1) return;
+  st.items.splice(idx, 1);
+  const body = document.getElementById('target-edit-body');
+  if(body) body.innerHTML = renderTargetEditContent(st.target, st.items, st.fallbackAny);
+}
+
+function targetToggleFallback(tid){
+  const st = TARGET_EDIT_STATE[tid]; if(!st) return;
+  st.fallbackAny = !st.fallbackAny;
+  const body = document.getElementById('target-edit-body');
+  if(body) body.innerHTML = renderTargetEditContent(st.target, st.items, st.fallbackAny);
+}
+
+async function saveTargetEdit(tid){
+  const st = TARGET_EDIT_STATE[tid]; if(!st) return;
+  toast('Сохраняю изменения приоритетов…');
+  try{
+    const main = st.items[0];
+    const rest = st.items.slice(1);
+    await api('/api/targets/update',{method:'POST',body:JSON.stringify({
+      ...st.target,
+      id: tid,
+      stream_id: main.stream_id,
+      stream_code: main.stream_code,
+      chain: rest,
+      fallback_any: st.fallbackAny
+    })});
+    delete TARGET_EDIT_STATE[tid];
+    closeModal();
+    store.clearApi();
+    loadTargets();
+    toast('Приоритеты обновлены');
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+async function toggleTarget(id,on){
+  try{
+    await api('/api/targets/toggle',{method:'POST',body:JSON.stringify({id,enabled:on})});
+    store.clearApi();
+    toast(on?'Слежка включена':'Слежка приостановлена');
+  }catch(e){toast('Ошибка: '+e.message);loadTargets();}
+}
+
+async function setMode(id,auto){
+  try{
+    await api('/api/targets/mode',{method:'POST',body:JSON.stringify({id,auto_register:auto})});
+    store.clearApi();
+    toast(auto?'Включен режим: Авто-запись':'Включен режим: Уведомление');
+    loadTargets();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+async function delTarget(id){
+  if(!(await confirmAsync('Удалить эту цель?')))return;
+  try{
+    await api('/api/targets/delete',{method:'POST',body:JSON.stringify({id})});
+    store.clearApi();
+    await refreshWatched();
+    toast('Цель удалена');
+    loadTargets();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+// ============================================================
+// 6. ПРОФИЛЬ (PROFILE)
+// ============================================================
+function loadProfile(){
+  const box=document.getElementById('view-profile');
+  const ini=esc((ME.name||'U').trim()[0]||'U').toUpperCase();
+  box.innerHTML=`
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:14px;min-width:0">
+        <span class="avatar-sm" style="width:50px;height:50px;border-radius:16px;font-size:20px">${ini}</span>
+        <div style="min-width:0">
+          <div class="subj-name" style="font-size:17px">${esc(ME.name||'Пользователь')}</div>
+          <div class="muted" style="margin-top:2px">${ME.admin?'Администратор':'Студент'}${ME.tg_id?' · ID '+esc(ME.tg_id):''}</div>
+        </div>
+      </div>
+    </div>
+    
+    <div style="font-weight:750;font-size:14px;color:var(--text-2);margin:18px 2px 8px">Настройки уведомлений</div>
+    ${nnsCard()}
+
+    <div style="font-weight:750;font-size:14px;color:var(--text-2);margin:18px 2px 8px">Дополнительно</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="showGuide()">
+        <span class="ni">${ic('help')}</span>Как пользоваться приложением
+      </button>
+      <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="loginHelp()">
+        <span class="ni">${ic('lock')}</span>Вопросы и проблемы со входом
+      </button>
+      ${ME.admin?`<button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="go('admin')">
+        <span class="ni">${ic('shield')}</span>Панель администратора
+      </button>`:''}
+    </div>
+  `;
+}
+
+function showGuide(){
+  openModal(`
+    <div class="row" style="margin-bottom:12px">
+      <div class="subj-name" style="font-size:16px">${ic('help')} Справка и возможности</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div class="card" style="margin-bottom:10px">
+      <div style="font-weight:750;color:var(--accent);margin-bottom:4px">${ic('link')} Цепочки приоритетов</div>
+      <div class="muted" style="line-height:1.5">
+        Нажмите «В цепочку» на нескольких потоках одного предмета в порядке предпочтения. 
+        Бот попытается записать вас на вариант #1. Если мест нет, запишет на #2 или #3, а когда освободится лучший вариант — сам переведет на него.
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:10px">
+      <div style="font-weight:750;color:var(--accent);margin-bottom:4px">${ic('calendar')} Интерактивное расписание</div>
+      <div class="muted" style="line-height:1.5">
+        Просматривайте пары на неделю или в виде календарной сетки с указанием времени, аудиторий и преподавателей.
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:750;color:var(--accent);margin-bottom:4px">${ic('compass')} Планировщик</div>
+      <div class="muted" style="line-height:1.5">
+        Автоматически строит готовое расписание без окон для комфортной учёбы или совмещения с работой.
+      </div>
+    </div>
+  `);
+}
+
+// ============================================================
+// 7. АДМИН ПАНЕЛЬ (ADMIN)
+// ============================================================
 let ADMIN_DATA=null, ADMIN_SUB='monitor';
+const PER=5, PAGE={users:0,recent:0};
+
 function loadAdmin(){
   const box=document.getElementById('view-admin');
   box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка…</div>';
   api('/api/admin/users').then(d=>{ADMIN_DATA=d;renderAdmin();}).catch(e=>box.innerHTML=errBox(e));
 }
 function adminSub(s){ADMIN_SUB=s;PAGE.users=0;renderAdmin();}
+
 function renderAdmin(){
   const box=document.getElementById('view-admin'),d=ADMIN_DATA;if(!d)return;
-  const subs=[['monitor','📊 Мониторинг'],['users',`👥 Пользователи`],['broadcast','📢 Рассылка'],['settings','⚙️ Настройки']];
+  const subs=[['monitor',`${ic('clock','ic-sm')} Мониторинг`],['users',`${ic('user','ic-sm')} Пользователи`],['broadcast',`${ic('bell','ic-sm')} Рассылка`],['settings',`${ic('settings','ic-sm')} Настройки`]];
   box.innerHTML=`<div class="subtabs">${subs.map(s=>`<button class="subtab${s[0]===ADMIN_SUB?' active':''}" onclick="adminSub('${s[0]}')">${s[1]}</button>`).join('')}</div><div id="admin-sub"></div>`;
   const sb=document.getElementById('admin-sub');
+  
   if(ADMIN_SUB==='monitor'){
-    sb.innerHTML=`<div class="card"><div class="row"><div class="subj-name">🖥 Мониторинг сервера</div>
-      <button class="act ghost" onclick="refreshMetrics()">🔄 Обновить</button></div>
-      <div id="metrics-box"><div class="muted" style="padding:6px 0"><span class="spin"></span> загрузка…</div></div></div>`;
+    sb.innerHTML=`<div class="card"><div class="row"><div class="subj-name">Мониторинг сервера</div>
+      <button class="act ghost btn-sm" onclick="refreshMetrics()">${ic('refresh')} Обновить</button></div>
+      <div id="metrics-box"><div class="muted" style="padding:10px 0"><span class="spin"></span> Загрузка…</div></div></div>`;
     refreshMetrics();
   } else if(ADMIN_SUB==='users'){
-    const st={pending:'⏳ ожидает',approved:'✅ одобрен',blocked:'⛔ заблокирован'};
-    const bc={pending:'b-amber',approved:'b-green',blocked:'b-red'};
     const pages=Math.max(1,Math.ceil(d.users.length/PER));if(PAGE.users>=pages)PAGE.users=pages-1;if(PAGE.users<0)PAGE.users=0;
     const start=PAGE.users*PER;
-    sb.innerHTML=`<div class="section"><h3>👥 Пользователи (${d.users.length})</h3><div class="sub">Одобрено ${d.approved} / ${d.max_users}</div></div>`+
-      (d.users.length?d.users.slice(start,start+PER).map(u=>`<div class="card"><div class="row">
-        <div style="min-width:0"><div class="subj-name">${esc(u.name||u.username||u.tg_id)}</div>
-          <div class="muted" style="margin-top:2px">@${esc(u.username||'—')} · id ${u.tg_id} <span class="badge ${bc[u.status]||'b-blue'}">${st[u.status]||u.status}</span></div></div></div>
-        <div class="acts">
-          ${u.status!=='approved'?`<button class="act primary" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
-          ${u.status!=='blocked'?`<button class="act ghost" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
-          <button class="act danger" onclick='admDelete(${u.tg_id})'>Удалить</button></div>
-        ${featChips(u.tg_id,u.features||{})}</div>`).join('')+pager('users',d.users.length)
-        :'<div class="empty">Пока никто не заходил.</div>');
+    sb.innerHTML=`<div class="muted" style="margin-bottom:10px">Пользователи: <b>${d.approved} / ${d.max_users}</b> одобрено</div>`+
+      (d.users.length?d.users.slice(start,start+PER).map(u=>`
+        <div class="card">
+          <div class="row">
+            <div style="min-width:0">
+              <div class="subj-name">${esc(u.name||u.username||u.tg_id)}</div>
+              <div class="muted" style="margin-top:2px">@${esc(u.username||'—')} · ID ${u.tg_id} <span class="badge ${u.status==='approved'?'b-green':(u.status==='pending'?'b-amber':'b-red')}">${u.status}</span></div>
+            </div>
+          </div>
+          <div class="acts" style="margin-top:10px">
+            ${u.status!=='approved'?`<button class="act primary btn-sm" onclick='adm("approve",${u.tg_id})'>Одобрить</button>`:''}
+            ${u.status!=='blocked'?`<button class="act ghost btn-sm" onclick='adm("block",${u.tg_id})'>Заблокировать</button>`:''}
+            <button class="act danger btn-sm" onclick='admDelete(${u.tg_id})'>Удалить</button>
+          </div>
+          ${featChips(u.tg_id,u.features||{})}
+        </div>
+      `).join('')+pager('users',d.users.length):`<div class="empty">Пока нет пользователей.</div>`);
   } else if(ADMIN_SUB==='broadcast'){
-    sb.innerHTML=`<div class="section"><h3>📢 Рассылка всем</h3><div class="sub">Сообщение придёт всем пользователям в чат</div></div>
-      <div class="card"><div class="acts" style="margin:0 0 8px">${BC_TEMPLATES.map((t,i)=>`<button class="act ghost" onclick="fillBC(${i})">${esc(t.label)}</button>`).join('')}</div>
-      <textarea id="ad-bc" rows="4" placeholder="Текст обновления… (или выбери готовый шаблон выше)"></textarea>
-      <button class="act primary" style="margin-top:8px" onclick="sendBroadcast()">Отправить всем</button></div>`;
-  } else {
-    const over=ME.acad_end&&new Date(ME.acad_end+'T23:59:59')<new Date();
-    sb.innerHTML=`<div class="section"><h3>📅 Академический календарь</h3><div class="sub">Начало и конец семестра — уроки показываются только между этими датами</div></div>
+    sb.innerHTML=`
       <div class="card">
+        <div class="subj-name" style="margin-bottom:6px">${ic('bell')} Рассылка всем пользователям</div>
+        <div class="acts" style="margin:0 0 8px">${BC_TEMPLATES.map((t,i)=>`<button class="act ghost btn-sm" onclick="fillBC(${i})">${esc(t.label)}</button>`).join('')}</div>
+        <textarea id="ad-bc" rows="4" placeholder="Текст объявления для рассылки…"></textarea>
+        <button class="act primary" style="margin-top:10px" onclick="sendBroadcast()">${ic('check')} Отправить всем</button>
+      </div>`;
+  } else {
+    sb.innerHTML=`
+      <div class="card">
+        <div class="subj-name" style="margin-bottom:8px">${ic('calendar')} Академический календарь</div>
         <label class="f">Начало семестра<input id="ac-start" type="date" value="${esc(ME.acad_start||'')}"></label>
         <label class="f">Конец семестра<input id="ac-end" type="date" value="${esc(ME.acad_end||'')}"></label>
-        <div class="acts" style="margin:0">
-          <button class="act primary" onclick="saveCalendar()">Сохранить</button>
-          ${(ME.acad_start||ME.acad_end)?`<button class="act danger" onclick="delCalendar()">Удалить</button>`:''}</div>
-        ${over?'<div class="muted" style="margin-top:8px">⏹ Семестр завершён — уроки больше не показываются. Можно удалить.</div>':''}</div>
-      <div class="section"><h3>📕 Режим календаря</h3><div class="sub">Регистрация закрыта: бот перестаёт опрашивать Narxoz и запрещает записи — мини-апп работает как календарь</div></div>
-      <div class="card"><div class="row"><div class="muted">Сейчас: <b style="color:var(--text)">${ME.reg_closed?'календарь (запросов нет)':'слежка за потоками'}</b></div>
-        <button class="act ${ME.reg_closed?'primary':'ghost'}" onclick="toggleRegMode()">${ME.reg_closed?'Включить слежку':'Закрыть регистрацию'}</button></div></div>
-      <div class="section"><h3>🗄 Бэкап базы</h3><div class="sub">Копия в томе (храним 7 последних) + файл тебе в чат</div></div>
-      <div class="card"><button class="act primary" onclick="doBackup()">📦 Сделать бэкап сейчас</button>
-        <div class="muted" style="margin-top:6px">Автоматически — раз в сутки. Пароли внутри зашифрованы, ключ остаётся на сервере.</div></div>
-      <div class="section"><h3>🎛 Функции — глобально</h3><div class="sub">Выключенное здесь недоступно всем, включая тебя</div></div>
-      <div class="card">${featChips(null,d.features_global||{})}</div>
-      <div class="section"><h3>👤 Функции — я (владелец)</h3><div class="sub">Личные тумблеры для своей учётки</div></div>
-      <div class="card">${featChips(ME.tg_id,d.features_me||{})}</div>
-      <div class="section"><h3>⚙️ Лимит пользователей</h3></div>
-      <div class="card"><label class="f">Максимум одобренных<input id="ad-max" type="number" value="${d.max_users}"></label>
-        <button class="act primary" onclick="saveMax()">Сохранить лимит</button>
-        <div class="muted" style="margin-top:6px">Сейчас одобрено: ${d.approved} / ${d.max_users}</div></div>
-      <div class="section"><h3>➕ Доступ по @username</h3><div class="sub">Одобрится сам, когда юзер войдёт со своим логином Narxoz</div></div>
-      <div class="card"><div class="row" style="gap:8px">
-        <input id="ad-user" placeholder="@username" autocapitalize="off" style="flex:1;margin:0">
-        <button class="act primary" onclick="addUser()">Добавить</button></div>
-        ${(d.preapproved||[]).length?`<div class="muted" style="margin-top:10px">В вайтлисте: ${d.preapproved.map(u=>`@${esc(u)} <span onclick='rmUser(${JSON.stringify(u)})' style="cursor:pointer;color:var(--red)">✕</span>`).join(' · ')}</div>`:''}</div>`;
+        <div class="acts">
+          <button class="act primary btn-sm" onclick="saveCalendar()">Сохранить</button>
+          ${(ME.acad_start||ME.acad_end)?`<button class="act danger btn-sm" onclick="delCalendar()">Удалить</button>`:''}
+        </div>
+      </div>
+      <div class="card">
+        <div class="subj-name" style="margin-bottom:4px">Режим календаря (закрытие регистрации)</div>
+        <div class="muted" style="margin-bottom:10px">В этом режиме бот не делает запросов на запись в Narxoz.</div>
+        <div class="row">
+          <div class="muted">Сейчас: <b style="color:var(--text)">${ME.reg_closed?'Календарь':'Слежка включена'}</b></div>
+          <button class="act ${ME.reg_closed?'primary':'ghost'} btn-sm" onclick="toggleRegMode()">${ME.reg_closed?'Включить слежку':'Закрыть регистрацию'}</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="subj-name" style="margin-bottom:8px">Бэкап базы данных</div>
+        <button class="act primary btn-sm" onclick="doBackup()">${ic('check')} Создать бэкап сейчас</button>
+      </div>
+      <div class="card">
+        <div class="subj-name" style="margin-bottom:8px">Лимит пользователей</div>
+        <label class="f">Максимум пользователей<input id="ad-max" type="number" value="${d.max_users}"></label>
+        <button class="act primary btn-sm" onclick="saveMax()">Сохранить лимит</button>
+      </div>
+      <div class="card">
+        <div class="subj-name" style="margin-bottom:8px">Вайтлист по @username</div>
+        <div class="row" style="gap:8px">
+          <input id="ad-user" placeholder="@username" autocapitalize="off" style="flex:1;margin:0">
+          <button class="act primary btn-sm" onclick="addUser()">Добавить</button>
+        </div>
+        ${(d.preapproved||[]).length?`<div class="muted" style="margin-top:10px">Вайтлист: ${d.preapproved.map(u=>`@${esc(u)} <span onclick='rmUser(${JSON.stringify(u)})' style="cursor:pointer;color:var(--danger)">✕</span>`).join(' · ')}</div>`:''}
+      </div>
+    `;
   }
 }
+
+function featChips(tgId,f){
+  const names=ADMIN_DATA.feature_names||{};
+  const g=ADMIN_DATA.features_global||{};
+  return `<div class="acts" style="margin:8px 0 0;flex-wrap:wrap">`+Object.keys(names).map(k=>{
+    const on=!!f[k], offByGlobal=tgId&&!g[k];
+    return `<button class="act ${on?'primary':'ghost'} btn-sm" ${offByGlobal?'disabled style="opacity:.45"':''}
+      onclick='toggleFeat(${tgId===null?'null':tgId},${JSON.stringify(k)},${!on})'>${on?ic('check','ic-sm'):ic('x','ic-sm')} ${esc(names[k])}</button>`;
+  }).join('')+`</div>`;
+}
+
+async function toggleFeat(tgId,key,val){
+  try{
+    const r=await api('/api/admin/features',{method:'POST',body:JSON.stringify({tg_id:tgId,features:{[key]:val}})});
+    if(tgId===null)ADMIN_DATA.features_global=r.features;
+    if(String(tgId)===String(ME.tg_id))ADMIN_DATA.features_me=r.features;
+    const u=(ADMIN_DATA.users||[]).find(x=>String(x.tg_id)===String(tgId));
+    if(u)u.features=r.features;
+    toast((val?'Включено: ':'Отключено: ')+(ADMIN_DATA.feature_names[key]||key));
+    renderAdmin();
+  }catch(e){toast('Ошибка: '+e.message);}
+}
+
+function pager(id,total){
+  const pages=Math.max(1,Math.ceil(total/PER));if(PAGE[id]>=pages)PAGE[id]=pages-1;if(PAGE[id]<0)PAGE[id]=0;
+  if(pages<=1)return '';const p=PAGE[id];
+  return `<div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-top:10px">
+    <button class="act ghost btn-sm" ${p<=0?'disabled':''} onclick="pg('${id}',-1)">← Назад</button>
+    <span class="muted" style="font-weight:700">${p+1} / ${pages}</span>
+    <button class="act ghost btn-sm" ${p>=pages-1?'disabled':''} onclick="pg('${id}',1)">Вперед →</button>
+  </div>`;
+}
+function pg(id,d){PAGE[id]=(PAGE[id]||0)+d;({users:renderAdmin,recent:()=>showMetrics(LAST_METRICS)})[id]?.();}
+
 const agoStr=s=>s<60?s+'с':(s<3600?Math.floor(s/60)+'м':Math.floor(s/3600)+'ч');
 const meterColor=p=>p==null?'var(--text-2)':(p<60?'var(--success)':(p<85?'var(--warning)':'var(--danger)'));
-function tile(k,v,pct){return `<div class="tile"><div class="k">${k}</div><div class="v" style="color:${pct==null?'var(--text)':meterColor(pct)}">${v}</div>
-  ${pct==null?'':`<div class="meter"><i style="width:${Math.min(100,pct)}%;background:${meterColor(pct)}"></i></div>`}</div>`;}
+function tile(k,v,pct,iconName){
+  return `<div class="tile">
+    <div class="k">${iconName?ic(iconName,'ic-sm'):''} ${k}</div>
+    <div class="v" style="color:${pct==null?'var(--text)':meterColor(pct)}">${v}</div>
+    ${pct==null?'':`<div class="meter"><i style="width:${Math.min(100,pct)}%;background:${meterColor(pct)}"></i></div>`}
+  </div>`;
+}
+
 function renderMetrics(m){
   const s=m.server,r=m.requests,V=x=>x==null?'—':x;
-  return `<div class="tiles">
-      ${tile('CPU', (s.cpu_percent==null?'—':s.cpu_percent+'%'), s.cpu_percent)}
-      ${tile('RAM', (s.mem_percent==null?'—':s.mem_percent+'%'), s.mem_percent)}
-      ${tile('RPS·60с', r.rps60.toFixed(2), null)}
+  return `
+    <div class="tiles">
+      ${tile('CPU', (s.cpu_percent==null?'—':s.cpu_percent+'%'), s.cpu_percent, 'sliders')}
+      ${tile('RAM', (s.mem_percent==null?'—':s.mem_percent+'%'), s.mem_percent, 'layers')}
+      ${tile('RPS 60с', r.rps60.toFixed(2), null, 'clock')}
     </div>
-    <div class="muted">RAM ${V(s.mem_used_mb)}/${V(s.mem_total_mb)} МБ · бот ${V(s.proc_rss_mb)} МБ · Load ${(s.load||[]).join(' ')||'—'} · аптайм ${esc(m.uptime)} · циклов ${m.checks}</div>
-    <div class="muted" style="margin-top:4px">Запросов всего: <b>${r.total}</b> · RPS 10с ${r.rps10.toFixed(2)}</div>
-    <div class="chart-cap" style="margin-top:12px">Запросы по эндпоинтам</div>
-    <canvas id="mchart" style="width:100%;display:block"></canvas>
-    <div class="day-h" style="margin-top:12px">Юзеры (запросы)</div>
-    <div class="scroll"><table><tr><th>Кто</th><th>Всего</th><th>✓/✗</th><th>актив.</th></tr>
-      ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td><span style="color:var(--success)">${u.ok}</span>/<span style="color:${u.err?'var(--danger)':'var(--text-2)'}">${u.err}</span></td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
-    <div class="day-h" style="margin-top:12px">Последние запросы</div>
-    <div class="scroll"><table><tr><th>когда</th><th>кто</th><th>запрос</th><th>код·мс</th></tr>
-      ${(()=>{const rec=r.recent,pages=Math.max(1,Math.ceil(rec.length/PER));if(PAGE.recent>=pages)PAGE.recent=pages-1;if(PAGE.recent<0)PAGE.recent=0;const st=PAGE.recent*PER;
-        return rec.slice(st,st+PER).map(x=>`<tr><td>${agoStr(x.ago)}</td><td>${esc(x.name||x.tg_id||'—')}</td><td>${esc(x.method)} ${esc(x.path.replace('/api/',''))}</td><td style="color:${x.status>=400?'var(--danger)':'var(--success)'}">${x.status}·${x.ms}ms</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>';})()}</table></div>
-      ${pager('recent',r.recent.length)}`;
-}
-function showMetrics(d){const el=document.getElementById('metrics-box');if(!el)return;el.innerHTML=renderMetrics(d);requestAnimationFrame(()=>drawEndpointChart(d.requests.by_path));}
-function roundRect(c,x,y,w,h,r){r=Math.max(0,Math.min(r,h/2,w/2));c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();c.fill();}
-function drawEndpointChart(rows){
-  const cv=document.getElementById('mchart'); if(!cv) return;
-  rows=rows.slice(0,8); const dpr=window.devicePixelRatio||1;
-  const W=cv.clientWidth||320, rowH=28, pad=6, H=Math.max(rows.length*rowH+pad*2,40);
-  cv.width=W*dpr; cv.height=H*dpr; cv.style.height=H+'px';
-  const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
-  if(!rows.length){c.fillStyle='#888';c.font='12px system-ui';c.fillText('нет данных',8,20);return;}
-  const cs=getComputedStyle(document.documentElement), col=n=>cs.getPropertyValue(n).trim();
-  const acc=col('--accent')||'#4f46e5', red=col('--danger')||'#ef4444', txt=col('--text-2')||'#889';
-  const max=Math.max(1,...rows.map(r=>r[1]+r[2])), labelW=Math.min(120,W*0.34), valW=34, bx=labelW, bw=W-labelW-valW;
-  c.font='11px system-ui'; c.textBaseline='middle';
-  rows.forEach((r,i)=>{const y=pad+i*rowH+rowH/2, tot=r[1]+r[2];
-    c.fillStyle=txt; c.textAlign='right'; let lbl=r[0].replace('/api/','')||'/'; if(lbl.length>17)lbl=lbl.slice(0,16)+'…';
-    c.fillText(lbl,labelW-8,y);
-    const okw=bw*(r[1]/max), erw=bw*(r[2]/max);
-    c.fillStyle=acc; roundRect(c,bx,y-8,Math.max(okw,tot?2:0),16,5);
-    if(r[2]){c.fillStyle=red; roundRect(c,bx+okw,y-8,Math.max(erw,2),16,5);}
-    c.fillStyle=txt; c.textAlign='left'; c.fillText(String(tot),bx+bw+6,y);
-  });
+    <div class="muted" style="font-size:12px;margin-top:4px">
+      Память: ${V(s.mem_used_mb)} / ${V(s.mem_total_mb)} МБ · Аптайм: ${esc(m.uptime)} · Циклов проверок: ${m.checks}
+    </div>
+    <div class="day-h" style="margin-top:14px">Активность пользователей</div>
+    <div class="scroll"><table><tr><th>Пользователь</th><th>Запросов</th><th>Успех/Ошибки</th><th>Активность</th></tr>
+      ${r.by_user.map(u=>`<tr><td>${esc(u.name||u.tg_id)}</td><td>${u.count}</td><td><span style="color:var(--success)">${u.ok}</span> / <span style="color:${u.err?'var(--danger)':'var(--text-2)'}">${u.err}</span></td><td>${agoStr(u.ago)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">нет данных</td></tr>'}</table></div>
+  `;
 }
 let LAST_METRICS=null;
-async function refreshMetrics(){const el=document.getElementById('metrics-box');if(!el)return;
-  try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;showMetrics(LAST_METRICS);}
-  catch(e){el.innerHTML=errBox(e);}}
+async function refreshMetrics(){
+  const el=document.getElementById('metrics-box');if(!el)return;
+  try{LAST_METRICS=await api('/api/admin/metrics');PAGE.recent=0;el.innerHTML=renderMetrics(LAST_METRICS);}
+  catch(e){el.innerHTML=errBox(e);}
+}
+
 async function saveMax(){const v=document.getElementById('ad-max').value;try{await api('/api/admin/setmax',{method:'POST',body:JSON.stringify({max_users:parseInt(v)||0})});toast('Лимит сохранён');}catch(e){toast('Ошибка: '+e.message);}}
-async function doBackup(){toast('Делаю бэкап…');
-  try{const r=await api('/api/admin/backup',{method:'POST',body:'{}'});
-    toast(r.sent?('✅ '+r.file+' — отправлен в чат'):('✅ '+r.file+' (в томе; в чат не ушёл)'));
-  }catch(e){toast('Ошибка: '+e.message);}}
-async function toggleRegMode(){const next=!ME.reg_closed;
-  if(next&&!(await confirmAsync('Закрыть регистрацию? Бот перестанет опрашивать Narxoz, записи станут недоступны, останется календарь.')))return;
-  try{await api('/api/admin/regmode',{method:'POST',body:JSON.stringify({closed:next})});ME.reg_closed=next;store.clearApi();toast(next?'📕 Режим календаря включён':'▶️ Слежка включена');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
-async function saveCalendar(){const s=document.getElementById('ac-start').value,e=document.getElementById('ac-end').value;
-  if(s&&e&&s>e)return toast('Начало позже конца');
-  try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:s,end:e})});ME.acad_start=s;ME.acad_end=e;store.clearApi();toast('📅 Календарь сохранён');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
-async function delCalendar(){if(!(await confirmAsync('Удалить академический календарь? Уроки перестанут ограничиваться датами.')))return;
-  try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:'',end:''})});ME.acad_start='';ME.acad_end='';store.clearApi();toast('Удалено');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
-async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введи @username');
-  try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
-async function rmUser(u){try{await api('/api/admin/preapprove_remove',{method:'POST',body:JSON.stringify({username:u})});toast('Убран');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function doBackup(){toast('Создаю резервную копию…');try{const r=await api('/api/admin/backup',{method:'POST',body:'{}'});toast(r.sent?('Бэкап '+r.file+' отправлен в чат'):('Бэкап '+r.file+' сохранен'));}catch(e){toast('Ошибка: '+e.message);}}
+async function toggleRegMode(){const next=!ME.reg_closed;if(next&&!(await confirmAsync('Закрыть регистрацию? Бот перестанет опрашивать Narxoz, останется просмотр расписания.')))return;try{await api('/api/admin/regmode',{method:'POST',body:JSON.stringify({closed:next})});ME.reg_closed=next;store.clearApi();toast(next?'Режим календаря включён':'Слежка активна');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
+async function saveCalendar(){const s=document.getElementById('ac-start').value,e=document.getElementById('ac-end').value;if(s&&e&&s>e)return toast('Дата начала позже даты конца');try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:s,end:e})});ME.acad_start=s;ME.acad_end=e;store.clearApi();toast('Календарь сохранён');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
+async function delCalendar(){if(!(await confirmAsync('Удалить даты академического календаря?')))return;try{await api('/api/admin/calendar',{method:'POST',body:JSON.stringify({start:'',end:''})});ME.acad_start='';ME.acad_end='';store.clearApi();toast('Удалено');renderAdmin();}catch(err){toast('Ошибка: '+err.message);}}
+async function addUser(){const v=(document.getElementById('ad-user').value||'').trim();if(!v)return toast('Введите @username');try{const r=await api('/api/admin/preapprove',{method:'POST',body:JSON.stringify({username:v})});toast(r.message||'Добавлено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function rmUser(u){try{await api('/api/admin/preapprove_remove',{method:'POST',body:JSON.stringify({username:u})});toast('Удалено');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+
 const BC_TEMPLATES=[
-  {label:'🆕 Обновление',text:'🆕 Вышло обновление бота. Открой /app заново (смахни мини-апп и открой снова), чтобы увидеть новое.'},
-  {label:'✅ Регистрация',text:'✅ Открылась регистрация на потоки — заходи в бот (/app) и записывайся, пока есть места.'},
-  {label:'🛠 Тех.работы',text:'🛠 Плановые тех. работы. Бот может быть недоступен несколько минут — скоро всё вернётся.'},
-  {label:'⚠️ Проверьте',text:'⚠️ Проверьте своё расписание в /app — возможны изменения потоков.'},
+  {label:'Обновление',text:'Вышло обновление бота. Откройте панель (/app) заново, чтобы применить изменения.'},
+  {label:'Регистрация',text:'Открылась запись на потоки — перейдите в /app для выбора предметов.'},
+  {label:'Тех. работы',text:'Плановые тех. работы. Сервис может быть кратковременно недоступен.'},
 ];
 function fillBC(i){document.getElementById('ad-bc').value=BC_TEMPLATES[i].text;}
-async function sendBroadcast(){const t=document.getElementById('ad-bc').value.trim();if(!t)return toast('Введи текст');
-  if(!(await confirmAsync('Отправить сообщение всем пользователям?')))return;
-  try{const r=await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify({text:t})});toast('Отправлено: '+r.sent);document.getElementById('ad-bc').value='';}catch(e){toast('Ошибка: '+e.message);}}
-async function adm(action,tg_id){try{const r=await api('/api/admin/'+action,{method:'POST',body:JSON.stringify({tg_id})});toast(r.message||'ок');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
-async function admDelete(tg_id){if(!(await confirmAsync('Удалить пользователя и его цели?')))return;try{await api('/api/admin/delete',{method:'POST',body:JSON.stringify({tg_id})});toast('Удалён');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function sendBroadcast(){const t=document.getElementById('ad-bc').value.trim();if(!t)return toast('Введите текст');if(!(await confirmAsync('Отправить сообщение всем пользователям?')))return;try{const r=await api('/api/admin/broadcast',{method:'POST',body:JSON.stringify({text:t})});toast('Отправлено: '+r.sent);document.getElementById('ad-bc').value='';}catch(e){toast('Ошибка: '+e.message);}}
+async function adm(action,tg_id){try{const r=await api('/api/admin/'+action,{method:'POST',body:JSON.stringify({tg_id})});toast(r.message||'Успешно');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+async function admDelete(tg_id){if(!(await confirmAsync('Удалить пользователя и все его цели?')))return;try{await api('/api/admin/delete',{method:'POST',body:JSON.stringify({tg_id})});toast('Удален');loadAdmin();}catch(e){toast('Ошибка: '+e.message);}}
+
+// ============================================================
+// МОДАЛЬНЫЕ ОКНА
+// ============================================================
+function openModal(html){
+  closeModal();
+  const d=document.createElement('div');d.className='modal-bg';d.id='modal';
+  d.onclick=e=>{if(e.target===d)closeModal();};
+  d.innerHTML=`<div class="modal"><div class="modal-handle"></div>${html}</div>`;
+  document.body.appendChild(d);
+}
+function closeModal(){
+  const m=document.getElementById('modal');
+  if(m)m.remove();
+}
 
 const LOADERS={home:loadHome,subjects:loadSubjects,my:loadMy,plan:planView,targets:loadTargets,profile:loadProfile,admin:loadAdmin};
 gate();

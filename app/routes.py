@@ -278,16 +278,18 @@ class Handler(BaseHTTPRequestHandler):
                     cache_clear(f"{auth.uid}:")
                 notify_user(tg_id, "🗑 Запись на потоке отменена.")
                 return self._send(200, {"ok": True})
-            if u.path == "/api/targets":
-                tid = uuid.uuid4().hex[:8]
+            if u.path in ("/api/targets", "/api/targets/update"):
+                tid = body.get("id") or uuid.uuid4().hex[:8]
                 kind = body.get("kind", "stream")
-                target = {"id": tid, "kind": kind, "enabled": True,
+                target = {"id": tid, "kind": kind, "enabled": body.get("enabled", True),
                           "match": "subject" if kind == "subject" else "id",
                           "auto_register": (kind == "stream"
                                             and bool(body.get("auto_register", True)))}
                 for key in ("name", "curriculum_id", "icsid", "subject_id", "study_years_id",
-                            "period", "current_stream_id", "stream_id", "stream_code"):
-                    target[key] = body.get(key)
+                            "period", "current_stream_id", "stream_id", "stream_code",
+                            "chain", "fallback_any"):
+                    if key in body:
+                        target[key] = body.get(key)
                 upsert_target(tg_id, target)
                 return self._send(200, {"ok": True, "id": tid})
             if u.path == "/api/targets/toggle":

@@ -209,9 +209,69 @@ def schedule_slots(stream):
 
 
 def stream_seats(stream):
-    students = len(stream.get("students") or [])
-    capacity = stream.get("capacity") or 0
-    return students, capacity, max(capacity - students, 0)
+    if not isinstance(stream, dict):
+        return 0, 0, 0
+
+    # 1. Вместимость (capacity / limit)
+    cap = 0
+    for k in ("capacity", "maxCapacity", "limit", "maxStudents"):
+        val = stream.get(k)
+        if val is not None:
+            try:
+                cap = int(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    # 2. Занятые места / студенты (список или число)
+    students = None
+    for k in ("academicStreamStudents", "students", "studentList"):
+        val = stream.get(k)
+        if isinstance(val, list):
+            students = len(val)
+            break
+        elif isinstance(val, (int, float)):
+            students = int(val)
+            break
+        elif isinstance(val, dict):
+            students = len(val)
+            break
+
+    if students is None:
+        for k in ("studentCount", "studentsCount", "registeredCount",
+                  "registeredStudentsCount", "enrolledCount", "enrolled",
+                  "busy", "busyPlaces", "occupied", "count"):
+            val = stream.get(k)
+            if val is not None:
+                try:
+                    students = int(val)
+                    break
+                except (ValueError, TypeError):
+                    pass
+
+    # 3. Свободные места (если отдаются напрямую)
+    free = None
+    for k in ("freePlaces", "free", "available", "availablePlaces", "freeCount", "vacant"):
+        val = stream.get(k)
+        if val is not None:
+            try:
+                free = int(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    if students is not None and free is not None:
+        if cap == 0 and (students + free > 0):
+            cap = students + free
+    elif students is not None:
+        free = max(cap - students, 0) if cap else 0
+    elif free is not None:
+        students = max(cap - free, 0) if cap else 0
+    else:
+        students = 0
+        free = cap
+
+    return max(students, 0), max(cap, 0), max(free, 0)
 
 
 DOW_RU = {
@@ -227,9 +287,9 @@ def stream_details(stream):
     tname = teacher_name(stream)
     if tname:
         head += f", препод: {tname}"
-    _, cap, free = stream_seats(stream)
+    st, cap, free = stream_seats(stream)
     if cap:
-        head += f", мест {free}/{cap}"
+        head += f", мест {st}/{cap} (своб. {free})"
     lines = []
     for i, (day, tt, room, bld) in enumerate(schedule_slots(stream), 1):
         d = DOW_RU.get(day, day or "?")

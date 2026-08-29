@@ -164,19 +164,23 @@ def process_target(auth, tg_id, t):
         NOTIFIED_CONF.discard(k)
         return
 
-    # уже записан на любой поток из цепочки -> цель выполнена
-    cur = next((x for x in cands if x["id"] == t.get("current_stream_id")), None)
-    if cur:
-        students, capacity, _f = stream_seats(cur)
+    # На каком потоке из cands юзер сейчас?
+    cur_idx = next((i for i, x in enumerate(cands) if x.get("id") == t.get("current_stream_id")), None)
+    if cur_idx == 0:
+        # Уже на самом приоритетном потоке (#1) -> цель полностью выполнена
+        students, capacity, _f = stream_seats(cands[0])
         STATE["target_status"][k] = f"записан ✓ ({students}/{capacity})"
         if t.get("enabled"):
             set_target_field(tg_id, tid, enabled=False)
-            notify_user(tg_id, f"✅ Уже записан на {cur.get('code') or t.get('name')}.")
+            notify_user(tg_id, f"✅ Уже записан на {cands[0].get('code') or t.get('name')}.")
         return
+
+    # Если уже на одном из альтернативных потоков (cur_idx > 0), ищем только варианты с более высоким приоритетом
+    eligible = cands[:cur_idx] if cur_idx is not None else cands
 
     busy = user_busy(auth, t.get("subject_id"))
     picked, blocked, seats = None, None, []
-    for x in cands:
+    for x in eligible:
         students, capacity, free = stream_seats(x)
         seats.append(f"{x.get('code') or '?'}:{free}")
         if free <= 0:
@@ -189,8 +193,9 @@ def process_target(auth, tg_id, t):
         break
 
     if picked is None:
+        cur_note = f" (текущий: {cands[cur_idx].get('code')})" if cur_idx is not None else ""
         STATE["target_status"][k] = ("места есть, но конфликт: " + ", ".join(blocked[1])
-                                     if blocked else "мест нет · " + " ".join(seats[:4]))
+                                     if blocked else "мест нет · " + " ".join(seats[:4]) + cur_note)
         NOTIFIED.discard(k)
         if blocked:
             if k not in NOTIFIED_CONF:
@@ -209,7 +214,7 @@ def process_target(auth, tg_id, t):
     label = s.get("code") or t.get("stream_code") or t.get("name")
     pos = next(i for i, x in enumerate(cands) if x["id"] == s["id"])
     STATE["target_status"][k] = f"{students}/{capacity} своб.{free}"
-    alt = f" (вариант {pos + 1} из {len(cands)})" if pos else ""
+    alt = f" (вариант {pos + 1} из {len(cands)})" if len(cands) > 1 else ""
 
     if t.get("auto_register") and feat_on(tg_id, "autoreg"):
         notify_user(tg_id, f"🎯 Есть место: {label}{alt} (своб.{free}). Регистрирую...")
@@ -217,8 +222,12 @@ def process_target(auth, tg_id, t):
                                   t.get("current_stream_id"), label)
         notify_user(tg_id, ("✅ " if ok else "⚠️ ") + message)
         if ok:
-            set_target_field(tg_id, tid, enabled=False, current_stream_id=s["id"])
-            STATE["target_status"][k] = "записан ✓"
+            if pos == 0 or len(cands) == 1:
+                set_target_field(tg_id, tid, enabled=False, current_stream_id=s["id"])
+                STATE["target_status"][k] = "записан ✓"
+            else:
+                set_target_field(tg_id, tid, current_stream_id=s["id"])
+                STATE["target_status"][k] = f"записан на вар.{pos + 1} ✓ (ждём #1)"
     elif k not in NOTIFIED:
         NOTIFIED.add(k)
         notify_user(tg_id, f"🔔 Появилось место: {label}{alt} ({students}/{capacity}, своб.{free}).\n"
