@@ -5,15 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Narxoz — Потоки и Расписание</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"></noscript>
 <style>
-  /* ===== CSS ДИЗАЙН-СИСТЕМА: PREMIUM MINIMALISM + FAST RENDERING ===== */
+  /* ===== CSS ДИЗАЙН-СИСТЕМА: PREMIUM MINIMALISM + SMOOTH MICRO-ANIMATIONS ===== */
   :root{
-    --bg:#f6f8fc; --surface:#ffffff; --surface-2:#f1f4f9; --elev:#ffffff;
-    --text:#0f172a; --text-2:#475569; --hint:#94a3b8; --line:rgba(15,23,42,0.08); --line-hover:rgba(79,70,229,0.3);
+    --bg:#f8fafc; --surface:#ffffff; --surface-2:#f1f5f9; --elev:#ffffff;
+    --text:#0f172a; --text-2:#475569; --hint:#94a3b8; --line:rgba(15,23,42,0.08);
     --accent:#4f46e5; --accent-2:#7c3aed; --accent-weak:rgba(79,70,229,0.08); --accent-glow:rgba(79,70,229,0.22);
     --btn-text:#ffffff;
     --success:#10b981; --danger:#ef4444; --warning:#f59e0b; --info:#0ea5e9;
@@ -29,7 +25,7 @@
   @media (prefers-color-scheme: dark){
     :root:not([data-theme="light"]){
       --bg:#090d16; --surface:#111726; --surface-2:#161e33; --elev:#1c2640;
-      --text:#f8fafc; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08); --line-hover:rgba(99,102,241,0.4);
+      --text:#f8fafc; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08);
       --accent:#6366f1; --accent-2:#8b5cf6; --accent-weak:rgba(99,102,241,0.15); --accent-glow:rgba(99,102,241,0.32);
       --shadow-sm:0 1px 3px rgba(0,0,0,0.4);
       --shadow:0 4px 20px rgba(0,0,0,0.45), 0 1px 4px rgba(0,0,0,0.3);
@@ -39,7 +35,7 @@
   }
   :root[data-theme="dark"]{
     --bg:#090d16; --surface:#111726; --surface-2:#161e33; --elev:#1c2640;
-    --text:#f8fafc; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08); --line-hover:rgba(99,102,241,0.4);
+    --text:#f8fafc; --text-2:#94a3b8; --hint:#64748b; --line:rgba(255,255,255,0.08);
     --accent:#6366f1; --accent-2:#8b5cf6; --accent-weak:rgba(99,102,241,0.15); --accent-glow:rgba(99,102,241,0.32);
     --shadow-sm:0 1px 3px rgba(0,0,0,0.4);
     --shadow:0 4px 20px rgba(0,0,0,0.45), 0 1px 4px rgba(0,0,0,0.3);
@@ -47,16 +43,16 @@
     --grad-glow:linear-gradient(135deg,rgba(99,102,241,0.18),rgba(139,92,246,0.12));
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;font:14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Plus Jakarta Sans","Inter",sans-serif;
+  body{margin:0;font:14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Inter",sans-serif;
     background:var(--bg);color:var(--text);padding-bottom:82px;-webkit-font-smoothing:antialiased;letter-spacing:-0.015em}
   
   /* ===== ПЛАВНАЯ АНИМАЦИЯ ПЕРЕХОДА ВКЛАДОК ===== */
-  .view-animate{animation:viewEnter .28s var(--ease) forwards}
+  .view-animate{animation:viewEnter .24s var(--ease) forwards}
   @keyframes viewEnter{
-    from{opacity:0;transform:translateY(8px) scale(0.995)}
-    to{opacity:1;transform:translateY(0) scale(1)}
+    from{opacity:0;transform:translateY(6px)}
+    to{opacity:1;transform:translateY(0)}
   }
-
+  
   /* ===== SVG ИКОНКИ ===== */
   .ic-svg{display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;vertical-align:middle;flex:none}
   .ic-svg svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -68,71 +64,61 @@
   .sidebar{display:none}
   .content{min-width:0}
   .side-brand{display:flex;align-items:center;gap:10px;padding:8px 10px 16px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-  .logo-badge{width:34px;height:34px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;
-    background:var(--grad);color:#fff;box-shadow:0 4px 16px var(--accent-glow);transition:transform .2s var(--ease)}
-  .logo-badge:hover{transform:scale(1.05) rotate(4deg)}
+  .logo-badge{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;
+    background:var(--grad);color:#fff;box-shadow:0 4px 14px var(--accent-glow)}
   .brand-title{font-size:18px;font-weight:800;letter-spacing:-0.03em;
     background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
   .hdr-sub{font-size:11.5px;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:0.08em;margin-left:2px}
   
-  .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 6px}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 4px}
   .page-head h1{font-size:21px;font-weight:800;letter-spacing:-0.03em;margin:0}
   .guide-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);
-    color:var(--accent);font-weight:650;font-size:13px;padding:7px 14px;border-radius:999px;cursor:pointer;box-shadow:var(--shadow-sm);transition:all .18s var(--ease)}
-  .guide-btn:hover{border-color:var(--accent);box-shadow:0 2px 10px var(--accent-glow);transform:translateY(-1px)}
+    color:var(--accent);font-weight:650;font-size:13px;padding:7px 13px;border-radius:999px;cursor:pointer;box-shadow:var(--shadow-sm);transition:all .15s}
   .guide-btn:active{transform:scale(.96)}
   main{padding:14px 16px}
 
   /* Навигация сайдбара */
   .nav{display:flex;flex-direction:column;gap:3px}
   .nav-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;border:none;background:none;
-    color:var(--text-2);font-size:14px;font-weight:650;cursor:pointer;text-align:left;width:100%;transition:all .18s var(--ease);font-family:inherit}
-  .nav-item .ni{width:20px;text-align:center;display:flex;align-items:center;justify-content:center;flex:none;transition:transform .18s var(--ease)}
-  .nav-item:hover{background:var(--surface-2);color:var(--text);transform:translateX(2px)}
-  .nav-item:hover .ni{transform:scale(1.1)}
-  .nav-item.active{background:var(--accent-weak);color:var(--accent);font-weight:700}
+    color:var(--text-2);font-size:14px;font-weight:650;cursor:pointer;text-align:left;width:100%;transition:all .15s;font-family:inherit}
+  .nav-item .ni{width:20px;text-align:center;display:flex;align-items:center;justify-content:center;flex:none}
+  .nav-item:hover{background:var(--surface-2);color:var(--text)}
+  .nav-item.active{background:var(--accent-weak);color:var(--accent)}
   .nav-cap{font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:0.07em;color:var(--hint);margin:16px 12px 6px}
-  .user-chip{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-top:12px;transition:border-color .18s}
-  .user-chip:hover{border-color:var(--line-hover)}
-  .avatar-sm{width:34px;height:34px;border-radius:11px;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:750;font-size:14px;flex:none;box-shadow:0 2px 8px var(--accent-glow)}
+  .user-chip{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);margin-top:12px}
+  .avatar-sm{width:34px;height:34px;border-radius:11px;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:750;font-size:14px;flex:none}
 
   /* Нижняя панель навигации (Mobile Bottom Bar) */
   .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;align-items:center;justify-content:space-around;
     padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 92%,transparent);
     backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--line);box-shadow:0 -4px 20px rgba(0,0,0,0.06)}
   .bn-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:none;background:none;
-    color:var(--text-2);font-size:10.5px;font-weight:650;cursor:pointer;font-family:inherit;transition:all .18s var(--ease)}
-  .bn-item .bi{display:flex;align-items:center;justify-content:center;width:22px;height:22px;transition:transform .18s var(--ease)}
-  .bn-item:active{transform:scale(.92)}
-  .bn-item.active{color:var(--accent);font-weight:750}
-  .bn-item.active .bi{transform:translateY(-2px)}
+    color:var(--text-2);font-size:10.5px;font-weight:650;cursor:pointer;font-family:inherit;transition:color .15s}
+  .bn-item .bi{display:flex;align-items:center;justify-content:center;width:22px;height:22px}
+  .bn-item.active{color:var(--accent)}
   .bn-fab{flex:none;width:52px;height:52px;border-radius:18px;background:var(--grad);color:#fff;border:none;
     display:flex;align-items:center;justify-content:center;margin-top:-22px;cursor:pointer;
-    box-shadow:0 8px 24px var(--accent-glow);transition:all .18s var(--ease)}
-  .bn-fab:hover{transform:scale(1.06) translateY(-2px);box-shadow:0 12px 28px var(--accent-glow)}
+    box-shadow:0 8px 24px var(--accent-glow);transition:transform .12s}
   .bn-fab:active{transform:scale(.92)}
 
-  /* Внутренние под-табы (Subtabs with smooth pills) */
-  .subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:4px 0 16px;padding-bottom:2px}
+  /* Внутренние под-табы */
+  .subtabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:4px 0 16px;border-bottom:1px solid var(--line)}
   .subtabs::-webkit-scrollbar{display:none}
-  .subtab{flex:0 0 auto;padding:9px 15px;border:none;background:none;color:var(--text-2);border-radius:12px;
-    font-weight:700;font-size:13.5px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:all .18s var(--ease)}
-  .subtab:hover{color:var(--text);background:var(--surface-2)}
-  .subtab.active{color:var(--accent);background:var(--accent-weak);box-shadow:0 2px 8px var(--accent-glow)}
+  .subtab{flex:0 0 auto;padding:10px 14px;border:none;background:none;color:var(--text-2);
+    font-weight:700;font-size:13.5px;cursor:pointer;border-bottom:2.5px solid transparent;white-space:nowrap;font-family:inherit;transition:all .15s}
+  .subtab.active{color:var(--accent);border-bottom-color:var(--accent)}
 
   /* ===== КАРТОЧКИ И БЛОКИ ===== */
-  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;
-    box-shadow:var(--shadow-sm);transition:all .2s var(--ease);backdrop-filter:blur(8px)}
-  .card:hover{border-color:var(--line-hover);box-shadow:var(--shadow);transform:translateY(-1.5px)}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;box-shadow:var(--shadow-sm);transition:border-color .15s}
   .card-glow{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 4%,var(--surface));box-shadow:0 4px 20px var(--accent-glow)}
   .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
   .subj-name{font-weight:750;font-size:15.5px;letter-spacing:-0.02em}
   .muted{color:var(--text-2);font-size:13px;line-height:1.45}
-  .chev{color:var(--hint);display:flex;align-items:center;justify-content:center;transition:transform .22s var(--ease)}
+  .chev{color:var(--hint);display:flex;align-items:center;justify-content:center;transition:transform .2s cubic-bezier(.2,.7,.2,1)}
   .open .chev{transform:rotate(90deg)}
   
   /* Бейджи статусов */
-  .badge{display:inline-flex;align-items:center;gap:4.5px;padding:4px 10px;border-radius:999px;font-weight:700;font-size:11.5px;white-space:nowrap;border:1px solid transparent;transition:all .15s ease}
+  .badge{display:inline-flex;align-items:center;gap:4px;padding:3.5px 9.5px;border-radius:999px;font-weight:700;font-size:11.5px;white-space:nowrap;border:1px solid transparent}
   .b-green{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success);border-color:color-mix(in srgb,var(--success) 32%,transparent)}
   .b-red{background:color-mix(in srgb,var(--danger) 13%,transparent);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 32%,transparent)}
   .b-amber{background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning);border-color:color-mix(in srgb,var(--warning) 34%,transparent)}
@@ -150,8 +136,7 @@
   .streams{display:flex;flex-direction:column;gap:10px}
   .streams[hidden]{display:none}
   .streams:not([hidden]){margin-top:14px}
-  .stream{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:14px;padding:13px 14px;transition:all .18s var(--ease)}
-  .stream:hover{transform:translateY(-1px);box-shadow:var(--shadow-sm)}
+  .stream{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:14px;padding:13px 14px;transition:all .18s}
   .stream.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
   .stream.watch{border-left-color:var(--accent-2);background:color-mix(in srgb,var(--accent-2) 7%,var(--surface-2))}
   .stream.conf{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--surface-2))}
@@ -171,9 +156,9 @@
   .chain-title{font-size:15px;font-weight:800;color:var(--accent);display:flex;align-items:center;gap:7px}
   .chain-desc{font-size:12.5px;color:var(--text-2);line-height:1.45;margin-bottom:14px}
   .chain-list{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
-  .chain-item{display:flex;align-items:center;gap:11px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;transition:all .15s var(--ease)}
+  .chain-item{display:flex;align-items:center;gap:11px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;transition:all .15s}
   .chain-item.active-step{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface-2))}
-  .chain-num{width:26px;height:26px;border-radius:9px;background:var(--grad);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 6px var(--accent-glow)}
+  .chain-num{width:26px;height:26px;border-radius:9px;background:var(--grad);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
   .chain-info{min-width:0;flex:1}
   .chain-code{font-weight:750;font-size:13.5px;color:var(--text);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chain-sub{font-size:11.5px;color:var(--text-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -198,58 +183,54 @@
   .chain-step-status{font-size:11px;color:var(--text-2);flex:none}
 
   /* Плавающая нижняя панель быстрой сборки цепочки (Sticky Bar) */
-  .floating-chain-bar{position:fixed;left:16px;right:16px;bottom:84px;z-index:40;background:var(--surface);border:1.5px solid var(--accent);
-    border-radius:18px;padding:12px 16px;box-shadow:var(--shadow-lg);display:flex;align-items:center;justify-content:space-between;gap:10px;
-    animation:slideUp .25s var(--ease)}
+  .floating-chain-bar{position:fixed;left:16px;right:16px;bottom:78px;z-index:40;background:var(--surface);border:1.5px solid var(--accent);
+    border-radius:16px;padding:11px 14px;box-shadow:var(--shadow-lg);display:flex;align-items:center;justify-content:space-between;gap:10px;
+    animation:slideUp .2s cubic-bezier(.2,.8,.2,1)}
   @keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
   .floating-chain-info{display:flex;align-items:center;gap:8px;font-weight:750;font-size:13.5px}
-  .floating-chain-count{background:var(--grad);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px;box-shadow:0 2px 8px var(--accent-glow)}
+  .floating-chain-count{background:var(--grad);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px}
 
   /* ===== КНОПКИ (BUTTONS) ===== */
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   button.act{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;
-    border-radius:var(--r-sm);padding:9px 15px;font-size:13px;font-weight:650;cursor:pointer;transition:all .18s var(--ease);line-height:1;font-family:inherit}
+    border-radius:var(--r-sm);padding:9px 15px;font-size:13px;font-weight:650;cursor:pointer;transition:transform .1s,filter .15s,background .15s;line-height:1;font-family:inherit}
   button.act:active{transform:scale(.96)}
   .primary{background:var(--grad);color:#fff;box-shadow:0 4px 16px var(--accent-glow)}
-  .primary:hover{box-shadow:0 6px 20px var(--accent-glow);transform:translateY(-1px)}
-  .primary:active{transform:scale(.96);filter:brightness(.95)}
+  .primary:active{filter:brightness(.95)}
   .ghost{background:var(--surface-2);color:var(--accent);border-color:var(--line)}
-  .ghost:hover{border-color:var(--accent);background:var(--accent-weak)}
+  .ghost:hover{border-color:var(--accent)}
   .danger{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
-  .danger:hover{background:color-mix(in srgb,var(--danger) 8%,transparent)}
-  .danger:active{background:color-mix(in srgb,var(--danger) 14%,transparent);transform:scale(.96)}
-  .btn-sm{padding:6px 11px;font-size:12px;border-radius:10px}
+  .danger:active{background:color-mix(in srgb,var(--danger) 10%,transparent)}
+  .btn-sm{padding:6px 10px;font-size:12px;border-radius:9px}
 
   /* ===== ПЕРЕКЛЮЧАТЕЛЬ (SWITCH) ===== */
   .switch{position:relative;width:46px;height:26px;flex:none}
   .switch input{opacity:0;width:0;height:0}
-  .slider{position:absolute;inset:0;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:26px;transition:.22s var(--ease);cursor:pointer}
-  .slider::before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.22s var(--ease);box-shadow:0 2px 4px rgba(0,0,0,.3)}
+  .slider{position:absolute;inset:0;background:color-mix(in srgb,var(--text) 18%,transparent);border-radius:26px;transition:.22s;cursor:pointer}
+  .slider::before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.22s;box-shadow:0 2px 4px rgba(0,0,0,.3)}
   .switch input:checked + .slider{background:var(--success)}
   .switch input:checked + .slider::before{transform:translateX(20px)}
 
   /* ===== ТАЙЛЫ И СТАТИСТИКА ===== */
   .tiles{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}
-  .tile{flex:1 1 120px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 13px;min-width:0;transition:all .18s var(--ease)}
-  .tile:hover{border-color:var(--line-hover);transform:translateY(-1px)}
+  .tile{flex:1 1 120px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 13px;min-width:0}
   .tile .k{font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-2);font-weight:700;display:flex;align-items:center;gap:5px}
   .tile .v{font-size:22px;font-weight:800;margin-top:4px;letter-spacing:-0.02em}
   .meter{height:6px;border-radius:999px;background:var(--line);margin-top:10px;overflow:hidden}
   .meter i{display:block;height:100%;border-radius:999px;transition:width .4s ease}
 
   /* ===== МОДАЛКА (MODAL & BOTTOM SHEET) ===== */
-  .modal-bg{position:fixed;inset:0;background:rgba(5,8,15,0.65);backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center;z-index:70;animation:fadeBg .22s ease forwards}
-  @keyframes fadeBg{from{opacity:0}to{opacity:1}}
+  .modal-bg{position:fixed;inset:0;background:rgba(5,8,15,0.65);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;z-index:70}
   .modal{background:var(--surface);width:100%;max-width:540px;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:18px 18px 36px;
-    max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-lg);border:1px solid var(--line);border-bottom:none;animation:modalUp .3s var(--ease) forwards}
-  @keyframes modalUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}
+    max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-lg);border:1px solid var(--line);border-bottom:none;animation:modalUp .25s cubic-bezier(.2,.8,.2,1)}
+  @keyframes modalUp{from{transform:translateY(50px);opacity:0}to{transform:none;opacity:1}}
   .modal-handle{width:40px;height:4px;border-radius:999px;background:var(--hint);margin:0 auto 14px;opacity:0.6}
 
   /* ===== TOAST & LOADER ===== */
-  .toast{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-25px) scale(0.94);background:var(--elev);color:var(--text);border:1.5px solid var(--accent);
-    padding:12px 20px;border-radius:16px;font-size:13.5px;font-weight:700;opacity:0;transition:all .28s var(--ease);z-index:95;max-width:90%;
-    text-align:center;box-shadow:0 12px 36px -6px var(--accent-glow),var(--shadow-lg);pointer-events:none;display:flex;align-items:center;gap:9px}
-  .toast.show{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+  .toast{position:fixed;left:50%;top:16px;transform:translateX(-50%) translateY(-20px);background:var(--elev);color:var(--text);border:1px solid var(--line);
+    padding:11px 18px;border-radius:14px;font-size:13.5px;font-weight:600;opacity:0;transition:.24s cubic-bezier(.2,.8,.2,1);z-index:90;max-width:90%;
+    text-align:center;box-shadow:var(--shadow-lg);pointer-events:none;display:flex;align-items:center;gap:8px}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .spin{display:inline-block;width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
   .stale{position:fixed;bottom:18px;right:16px;font-size:11.5px;font-weight:600;color:var(--text-2);background:var(--surface);border:1px solid var(--line);
@@ -257,11 +238,10 @@
   .stale.show{opacity:1}
 
   /* ===== ФОРМЫ И ИНПУТЫ ===== */
-  input,textarea{width:100%;padding:12px 14px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:14.5px;margin-top:6px;transition:border-color .15s,box-shadow .15s,background .15s;font-family:inherit}
+  input,textarea{width:100%;padding:12px 14px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:14.5px;margin-top:6px;transition:border-color .15s,box-shadow .15s;font-family:inherit}
   input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-weak);background:var(--surface)}
   label.f{display:block;margin-bottom:14px;font-size:13px;font-weight:650;color:var(--text-2)}
-  .big{width:100%;padding:14px;border:none;border-radius:var(--r-sm);background:var(--grad);color:#fff;font-weight:750;font-size:15px;cursor:pointer;margin-top:8px;box-shadow:0 6px 20px var(--accent-glow);transition:all .15s var(--ease)}
-  .big:hover{box-shadow:0 8px 24px var(--accent-glow);transform:translateY(-1px)}
+  .big{width:100%;padding:14px;border:none;border-radius:var(--r-sm);background:var(--grad);color:#fff;font-weight:750;font-size:15px;cursor:pointer;margin-top:8px;box-shadow:0 6px 20px var(--accent-glow);transition:transform .1s,filter .15s}
   .big:active{transform:scale(.99);filter:brightness(.96)}
   .center{max-width:440px;margin:20px auto;padding:0 4px;text-align:center}
 
@@ -278,23 +258,20 @@
   .cal-dh.today{color:var(--accent)}
   .cal-col{position:relative}
   .cal-ev{position:absolute;left:3px;right:3px;border-radius:10px;padding:6px 8px;overflow:hidden;
-    font-size:10.5px;line-height:1.3;border-left:3.5px solid;box-sizing:border-box;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.08);transition:transform .15s}
-  .cal-ev:hover{transform:scale(1.02);z-index:3}
+    font-size:10.5px;line-height:1.3;border-left:3.5px solid;box-sizing:border-box;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.08)}
   .cal-ev .et{font-weight:750;opacity:.95}
   .cal-ev .en{font-weight:750;margin-top:2px}
   .cal-ev .er{opacity:.75;margin-top:2px}
 
   .mc{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
   .mc-h{font-size:11px;font-weight:750;color:var(--text-2);padding:4px 0}
-  .mc-d{font-size:13px;padding:8px 0;border-radius:10px;position:relative;transition:background .15s}
+  .mc-d{font-size:13px;padding:8px 0;border-radius:10px;position:relative}
   .mc-d.has{cursor:pointer;background:var(--surface-2)}
-  .mc-d.has:hover{background:var(--accent-weak)}
-  .mc-d.today{background:var(--grad);color:#fff;font-weight:750;box-shadow:0 2px 8px var(--accent-glow)}
+  .mc-d.today{background:var(--grad);color:#fff;font-weight:750}
   .mdots{display:flex;justify-content:center;gap:2px;margin-top:3px;min-height:6px}
   .mdot{width:5px;height:5px;border-radius:50%;flex:none}
 
-  .pl-item{display:flex;gap:12px;padding:12px 14px;border:1px solid var(--line);border-left:3.5px solid var(--line);border-radius:14px;background:var(--surface-2);margin-bottom:8px;transition:all .18s var(--ease)}
-  .pl-item:hover{transform:translateY(-1px);border-color:var(--line-hover)}
+  .pl-item{display:flex;gap:12px;padding:12px 14px;border:1px solid var(--line);border-left:3.5px solid var(--line);border-radius:14px;background:var(--surface-2);margin-bottom:8px}
   .pl-item.cur{border-left-color:var(--info);background:color-mix(in srgb,var(--info) 6%,var(--surface-2))}
   .pl-item.ok{border-left-color:var(--success);background:color-mix(in srgb,var(--success) 6%,var(--surface-2))}
   .pl-item.full{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--surface-2))}
@@ -347,9 +324,14 @@
   <div class="content">
     <div class="page-head" id="page-head">
       <h1 id="page-title">Narxoz</h1>
-      <button class="guide-btn" onclick="showGuide()">
-        <span id="guide-ic"></span> Справка
-      </button>
+      <div style="display:flex;gap:6px">
+        <button class="guide-btn" onclick="openSupportModal()">
+          <span id="support-ic"></span> Поддержка
+        </button>
+        <button class="guide-btn" onclick="showGuide()">
+          <span id="guide-ic"></span> Справка
+        </button>
+      </div>
     </div>
     <main id="app"><div class="empty"><span class="spin"></span> Загрузка…</div></main>
   </div>
@@ -420,16 +402,7 @@ function toast(m){
 }
 function stale(on){document.getElementById('stale').classList.toggle('show',on);}
 const esc=s=>(s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const errBox=(e,retryFn)=>`
-  <div class="empty view-animate" style="padding:40px 16px;text-align:center">
-    <div style="font-size:36px;color:var(--accent);margin-bottom:12px">${ic('info','ic-lg')}</div>
-    <div style="font-weight:750;font-size:16px;margin-bottom:6px">Не удалось загрузить данные</div>
-    <div class="muted" style="margin-bottom:18px;max-width:320px;margin-left:auto;margin-right:auto;line-height:1.45">${esc(e?.message||e)}</div>
-    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-      <button class="act primary" onclick="${retryFn||'gate()'}">${ic('refresh')} Повторить попытку</button>
-      <button class="act ghost" onclick="openSupportModal()">${ic('messageSquare')} Поддержка</button>
-    </div>
-  </div>`;
+const errBox=e=>`<div class="empty">${ic('info','ic-lg')}<br>Ошибка: ${esc(e?.message||e)}</div>`;
 
 const store={_m:{},
   get(k){try{return localStorage.getItem(k)}catch(e){return this._m[k]??null}},
@@ -442,31 +415,13 @@ async function api(path,opts={}){
     toast('Регистрация закрыта — доступен только просмотр расписания');
     throw new Error('reg_closed');
   }
-  const ctrl=new AbortController();
-  const timeoutMs=path==='/api/request-access'?25000:15000;
-  const timeoutId=setTimeout(()=>ctrl.abort(),timeoutMs);
-  try{
-    const r=await fetch(path,{
-      ...opts,
-      signal:ctrl.signal,
-      headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}
-    });
-    clearTimeout(timeoutId);
-    const data=await r.json().catch(()=>({}));
-    if(!r.ok){
-      if(data.error==='bad_credentials'&&ME.status==='approved') reLogin();
-      const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;
-    }
-    return data;
-  }catch(e){
-    clearTimeout(timeoutId);
-    if(e.name==='AbortError'){
-      const err=new Error('Превышено время ожидания ответа сервера. Нажмите, чтобы повторить.');
-      err.isTimeout=true;
-      throw err;
-    }
-    throw e;
+  const r=await fetch(path,{...opts,headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){
+    if(data.error==='bad_credentials' && ME.status==='approved') reLogin();
+    const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;
   }
+  return data;
 }
 function reLogin(){
   if(ME.status!=='approved')return; ME.status=null;
@@ -476,23 +431,14 @@ function reLogin(){
 }
 async function cachedGet(path,render){
   const key='c:'+path,cached=store.get(key);
-  let hasRendered=false;
-  if(cached){
-    try{render(JSON.parse(cached),true);hasRendered=true;}catch(e){}
-  }
+  if(cached){try{render(JSON.parse(cached),true)}catch(e){}}
   stale(true);
   try{
     const data=await api(path);
     const s=JSON.stringify(data);
-    if(s!==cached||!hasRendered){
-      store.set(key,s);
-      render(data,false);
-    }
+    if(s!==cached){store.set(key,s);render(data,false);}
   }
-  catch(e){
-    if(!hasRendered) render(null,false,e);
-    else toast('Не удалось обновить: '+(e.message||e));
-  }
+  catch(e){if(!cached)render(null,false,e);}
   finally{stale(false);}
 }
 function confirmAsync(m){return new Promise(res=>{if(tg?.showConfirm)tg.showConfirm(m,res);else res(confirm(m));});}
@@ -500,12 +446,6 @@ const seatBadge=(s,c,f)=>{
   if(!c)return `<span class="badge b-amber">${ic('clock','ic-sm')} не открыт</span>`;
   return `<span class="badge ${f>0?'b-green':'b-red'}">${f>0?ic('check','ic-sm'):ic('x','ic-sm')} ${s}/${c}${f>0?' · своб '+f:''}</span>`;
 };
-const tile=(k,v,m,iconName)=>`
-  <div class="tile">
-    <div class="k">${iconName?ic(iconName,'ic-sm'):''} ${esc(k)}</div>
-    <div class="v">${esc(v)}</div>
-    ${m?`<div class="meter"><i style="width:${Math.min(100,Math.max(0,m))}%;background:var(--accent)"></i></div>`:''}
-  </div>`;
 
 // ============================================================
 // GATE & LOGIN
@@ -514,18 +454,12 @@ let ME={};
 async function gate(){
   document.getElementById('side-logo').innerHTML = ic('gradCap');
   document.getElementById('guide-ic').innerHTML = ic('help','ic-sm');
+  const spIc = document.getElementById('support-ic');
+  if(spIc) spIc.innerHTML = ic('messageSquare','ic-sm');
   const appEl=document.getElementById('app');
-  if(!INIT){
-    appEl.innerHTML=`<div class="empty view-animate">${ic('lock','ic-lg')}<br><br>Откройте панель через Telegram-бота.</div>`;
-    return;
-  }
-  appEl.innerHTML=`<div class="empty view-animate"><span class="spin"></span> Проверяю доступ…</div>`;
-  try{
-    ME=await api('/api/me');
-  }catch(e){
-    appEl.innerHTML=errBox(e,'gate()');
-    return;
-  }
+  if(!INIT){appEl.innerHTML=`<div class="empty">${ic('lock','ic-lg')}<br><br>Откройте панель через Telegram-бота (@...).</div>`;return;}
+  try{ ME=await api('/api/me'); }
+  catch(e){ appEl.innerHTML=errBox(e); return; }
   if(ME.status==='approved') return renderApp();
   if(ME.status==='pending') return screenMsg('clock','Заявка на рассмотрении','Как только владелец одобрит доступ, вам придет сообщение. Откройте приложение заново.');
   if(ME.status==='blocked') return screenMsg('lock','Доступ ограничен','Обратитесь к администратору для разблокировки.');
@@ -534,12 +468,10 @@ async function gate(){
 function chrome(on){document.body.classList.toggle('no-chrome',!on);}
 function screenMsg(iconName,title,text){
   chrome(false);
-  document.getElementById('app').innerHTML=`<div class="center view-animate" style="padding-top:28px">
-    <div style="width:68px;height:68px;border-radius:22px;background:var(--grad-glow);border:1.5px solid var(--accent);color:var(--accent);margin:0 auto 16px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px var(--accent-glow)">
-      ${ic(iconName||'info','ic-lg')}
-    </div>
-    <h2 style="font-size:22px;font-weight:800;letter-spacing:-0.03em;margin:0 0 8px">${esc(title)}</h2>
-    <p class="muted" style="max-width:320px;margin:0 auto 20px;line-height:1.5">${esc(text)}</p>
+  document.getElementById('app').innerHTML=`<div class="center view-animate" style="padding-top:24px">
+    <div style="font-size:36px;color:var(--accent);margin-bottom:12px">${ic(iconName||'info','ic-lg')}</div>
+    <h2 style="margin:0 0 8px;font-weight:800;letter-spacing:-0.02em">${esc(title)}</h2>
+    <p class="muted" style="margin-bottom:20px;line-height:1.5">${esc(text)}</p>
     <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
       <button class="act ghost" onclick="openSupportModal()">${ic('messageSquare')} Поддержка</button>
       <button class="act primary" onclick="gate()">${ic('refresh')} Проверить статус</button>
@@ -562,27 +494,138 @@ function loginHelp(){
 }
 function screenRequest(){
   chrome(false);
-  document.getElementById('app').innerHTML=`<div class="center view-animate" style="text-align:left;padding-top:12px">
-    <div style="text-align:center;margin-bottom:18px">
-      <div style="width:64px;height:64px;border-radius:20px;background:var(--grad);color:#fff;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px var(--accent-glow)">
-        ${ic('lock','ic-lg')}
-      </div>
-      <h2 style="font-size:22px;font-weight:800;letter-spacing:-0.03em;margin:0 0 6px">Вход в систему</h2>
-      <p class="muted" style="margin:0 auto;max-width:320px;font-size:13px">Подключите аккаунт <b>du.narxoz.kz</b> для просмотра расписания и слежки за потоками.</p>
-    </div>
+  document.getElementById('app').innerHTML=`<div class="center view-animate" style="text-align:left;padding-top:10px">
+    <div style="text-align:center;font-size:36px;color:var(--accent);margin-bottom:8px">${ic('lock')}</div>
+    <h2 style="text-align:center;margin:0 0 6px;font-weight:800;letter-spacing:-0.02em">Вход в систему</h2>
+    <p class="muted" style="text-align:center;margin:0 0 16px;line-height:1.45">Для отображения вашего расписания и автоматической записи на потоки подключите аккаунт <b>du.narxoz.kz</b>.</p>
     <div class="card" style="border:1px solid var(--line);box-shadow:var(--shadow)">
       <label class="f">Ваше имя (как отображать)
         <input id="rq-name" value="${esc(ME.name||'')}" placeholder="Иван"></label>
       <label class="f">Почта Narxoz (логин)
         <input id="rq-login" placeholder="например: ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
       <label class="f">Пароль от du.narxoz.kz
-        <input id="rq-pass" type="password" placeholder="••••••••"></label>
+        <input id="rq-pass" type="password" placeholder="Пароль"></label>
       <button class="big" id="rq-btn" onclick="submitRequest()">${ic('check')} Отправить заявку</button>
-      <div style="display:flex;justify-content:center;gap:18px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
-        <span onclick="loginHelp()" style="color:var(--accent);cursor:pointer;font-weight:650;font-size:13px;display:inline-flex;align-items:center;gap:5px;transition:opacity .15s">${ic('help','ic-sm')} Помощь со входом</span>
-        <span onclick="openSupportModal()" style="color:var(--accent);cursor:pointer;font-weight:650;font-size:13px;display:inline-flex;align-items:center;gap:5px;transition:opacity .15s">${ic('messageSquare','ic-sm')} Поддержка</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
+        <span onclick="loginHelp()" style="color:var(--accent);cursor:pointer;font-weight:650;font-size:13px;display:flex;align-items:center;gap:5px">${ic('help','ic-sm')} Помощь со входом</span>
+        <span onclick="openSupportModal()" style="color:var(--text-2);cursor:pointer;font-weight:650;font-size:13px;display:flex;align-items:center;gap:5px">${ic('messageSquare','ic-sm')} Поддержка</span>
       </div>
     </div></div>`;
+}
+
+let SUPPORT_DATA = null;
+async function openSupportModal(){
+  openModal(`
+    <div class="row">
+      <div class="subj-name">${ic('messageSquare')} Служба поддержки</div>
+      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+    </div>
+    <div id="support-modal-box" style="padding-top:10px">
+      <div class="empty"><span class="spin"></span> Загрузка…</div>
+    </div>
+  `);
+  try {
+    SUPPORT_DATA = await api('/api/support/tickets');
+    renderSupportModal();
+  } catch(e) {
+    const box = document.getElementById('support-modal-box');
+    if(box) box.innerHTML = `<div class="empty">${ic('info','ic-lg')}<br>Ошибка: ${esc(e.message||e)}</div>`;
+  }
+}
+
+function renderSupportModal(){
+  const box = document.getElementById('support-modal-box');
+  if(!box || !SUPPORT_DATA) return;
+  const { tickets, attempts, max_attempts, can_send } = SUPPORT_DATA;
+  const isLimited = max_attempts !== null && max_attempts !== undefined;
+  const left = isLimited ? Math.max(0, max_attempts - attempts) : null;
+
+  let html = `
+    <div class="card" style="margin-bottom:12px;background:var(--surface-2)">
+      <div class="row">
+        <div>
+          <div style="font-weight:750;font-size:14px">Связь с администратором</div>
+          <div class="muted" style="font-size:12px;margin-top:2px">
+            ${isLimited ? `Осталось обращений: <b style="color:${left>0?'var(--accent)':'var(--danger)'}">${left} из ${max_attempts}</b>` : 'Прямая связь с владельцем бота'}
+          </div>
+        </div>
+        ${isLimited ? `<span class="badge ${left>0?'b-blue':'b-red'}">${left>0?left+' ост.':'лимит'}</span>` : `<span class="badge b-green">активен</span>`}
+      </div>
+    </div>
+  `;
+
+  if(can_send){
+    html += `
+      <div style="margin-bottom:14px">
+        <label class="f" style="font-weight:700">Новое обращение:
+          <textarea id="sp-text" rows="3" placeholder="Опишите вопрос, проблему со входом или ошибку…"></textarea>
+        </label>
+        <button class="big" id="sp-btn" style="margin-top:4px" onclick="submitSupportTicket()">${ic('send')} Отправить вопрос</button>
+      </div>
+    `;
+  } else {
+    html += `
+      <div class="card" style="border:1.5px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface));margin-bottom:14px">
+        <div style="font-weight:750;color:var(--danger)">Лимит обращений исчерпан (3/3).</div>
+        <div class="muted" style="font-size:12px;margin-top:3px">Вы отправили максимальное количество вопросов до одобрения доступа. Ожидайте ответа в Telegram.</div>
+      </div>
+    `;
+  }
+
+  if(tickets && tickets.length){
+    html += `<div style="font-weight:800;font-size:14px;margin:16px 0 8px;display:flex;align-items:center;gap:6px">${ic('clock','ic-sm')} История ваших обращений (${tickets.length})</div><div style="display:flex;flex-direction:column;gap:10px">`;
+    html += tickets.map(t => {
+      const dt = t.created_at ? new Date(t.created_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
+      const rdt = t.replied_at ? new Date(t.replied_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
+      const isReplied = t.status === 'replied' && t.reply;
+      const badge = isReplied
+        ? `<span class="badge b-green">${ic('check','ic-sm')} Отвечено</span>`
+        : (t.status === 'closed'
+            ? `<span class="badge b-red">${ic('x','ic-sm')} Закрыто</span>`
+            : `<span class="badge b-amber">${ic('clock','ic-sm')} На рассмотрении</span>`);
+
+      return `
+        <div class="card" style="padding:12px 14px;margin-bottom:0">
+          <div class="row" style="margin-bottom:6px">
+            <span class="muted" style="font-size:11.5px">#${t.id} · ${dt}</span>
+            ${badge}
+          </div>
+          <div style="font-size:13.5px;line-height:1.45;color:var(--text);white-space:pre-wrap">${esc(t.text)}</div>
+          ${isReplied ? `
+            <div style="margin-top:8px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface-2));padding:8px 11px;border-radius:0 10px 10px 0">
+              <div class="row" style="margin-bottom:3px">
+                <div style="font-weight:750;font-size:12.5px;color:var(--accent);display:flex;align-items:center;gap:4px">${ic('shield','ic-sm')} Ответ администратора</div>
+                <span class="muted" style="font-size:11px">${rdt}</span>
+              </div>
+              <div style="font-size:13.5px;line-height:1.45;white-space:pre-wrap;color:var(--text)">${esc(t.reply)}</div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('') + `</div>`;
+  }
+
+  box.innerHTML = html;
+}
+
+async function submitSupportTicket(){
+  const ta = document.getElementById('sp-text');
+  const text = (ta?.value || '').trim();
+  if(!text) return toast('Напишите текст обращения');
+  const btn = document.getElementById('sp-btn');
+  if(btn){ btn.disabled = true; btn.textContent = 'Отправляю…'; }
+  try{
+    const r = await api('/api/support/create', {method:'POST', body:JSON.stringify({text})});
+    toast('Обращение #' + r.ticket_id + ' успешно отправлено!');
+    SUPPORT_DATA = await api('/api/support/tickets');
+    renderSupportModal();
+  }catch(e){
+    if(btn){ btn.disabled = false; btn.innerHTML = `${ic('send','ic-sm')} Отправить вопрос`; }
+    const m = e.data?.error === 'limit_exceeded'
+      ? 'Лимит обращений (3/3) исчерпан'
+      : (e.data?.error === 'need_text' ? 'Введите текст' : ('Ошибка: ' + e.message));
+    toast(m);
+  }
 }
 async function submitRequest(){
   const name=document.getElementById('rq-name').value.trim();
@@ -625,7 +668,6 @@ function renderApp(){
     `<div class="nav-cap">Быстрые действия</div>
      <button class="nav-item" onclick="go('subjects')"><span class="ni">${ic('plus')}</span>Выбрать потоки</button>
      <button class="nav-item" onclick="go('targets')"><span class="ni">${ic('target')}</span>Мои слежки</button>
-     <button class="nav-item" onclick="openSupportModal()"><span class="ni">${ic('messageSquare')}</span>Поддержка</button>
      <button class="nav-item" onclick="go('profile')"><span class="ni">${ic('settings')}</span>Настройки</button>`;
   
   const ini=esc((ME.name||'U').trim()[0]||'U').toUpperCase();
@@ -648,19 +690,11 @@ const navBtn=i=>`<button class="nav-item" data-nav="${i[0]}" onclick="go('${i[0]
 function go(v){
   CUR=v;
   document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===v));
-  document.querySelectorAll('[id^="view-"]').forEach(el=>{
-    const isCur=el.id==='view-'+v;
-    el.hidden=!isCur;
-    if(isCur){
-      el.classList.remove('view-animate');
-      void el.offsetWidth;
-      el.classList.add('view-animate');
-    }
-  });
+  document.querySelectorAll('[id^="view-"]').forEach(el=>el.hidden=el.id!=='view-'+v);
   const meta=[...NAV,['admin','shield','Админ']].find(n=>n[0]===v);
   const pt=document.getElementById('page-title'); if(pt&&meta)pt.textContent=meta[2];
   LOADERS[v]?.();
-  try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}
+  try{window.scrollTo(0,0);}catch(e){}
 }
 
 // ============================================================
@@ -669,10 +703,8 @@ function go(v){
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 function loadHome(){
-  const box=document.getElementById('view-home');if(!box)return;
-  if(!store.get('c:/api/my')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка расписания…</div>';
   cachedGet('/api/my',(data,fc,err)=>{
-    if(err)return box.innerHTML=errBox(err,'loadHome()');
+    const box=document.getElementById('view-home');if(err)return box.innerHTML=errBox(err);
     const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
     MY_ITEMS=reg;
     const perWeek=reg.reduce((n,x)=>n+(x.slots||[]).length,0);
@@ -924,10 +956,8 @@ async function watchChain(i,auto){
 }
 
 function loadSubjects(){
-  const box=document.getElementById('view-subjects'); if(!box) return;
-  if(!store.get('c:/api/subjects')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка предметов…</div>';
   cachedGet('/api/subjects',async (data,fc,err)=>{
-    if(err)return box.innerHTML=errBox(err,'loadSubjects()');
+    const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
     SUBJECTS=data.subjects||[]; 
     await refreshWatched();
     if(!SUBJECTS.length)return box.innerHTML=`<div class="empty">${ic('subjects','ic-lg')}<br>Предметов не найдено.</div>`;
@@ -1099,10 +1129,8 @@ const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 function setMyView(v){MY_VIEW=v;loadMy();}
 
 function loadMy(){
-  const box=document.getElementById('view-my');if(!box)return;
-  if(!store.get('c:/api/my')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка расписания…</div>';
   cachedGet('/api/my',(data,fc,err)=>{
-    if(err)return box.innerHTML=errBox(err,'loadMy()');
+    const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
     const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
     MY_ITEMS=reg;
 
@@ -1492,10 +1520,8 @@ async function setNewStreams(on){
 }
 
 function loadTargets(){
-  const box=document.getElementById('view-targets');if(!box)return;
-  if(!store.get('c:/api/targets')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка слежек…</div>';
   cachedGet('/api/targets',(data,fc,err)=>{
-    if(err)return box.innerHTML=errBox(err,'loadTargets()');
+    const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
     const {targets,status,prefix}=data;
     
     const list = targets.length ? targets.map(t=>{
@@ -1729,9 +1755,6 @@ function loadProfile(){
 
     <div style="font-weight:750;font-size:14px;color:var(--text-2);margin:18px 2px 8px">Дополнительно</div>
     <div style="display:flex;flex-direction:column;gap:8px">
-      <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="openSupportModal()">
-        <span class="ni">${ic('messageSquare')}</span>Служба поддержки и связь с админом
-      </button>
       <button class="nav-item" style="border:1px solid var(--line);background:var(--surface)" onclick="showGuide()">
         <span class="ni">${ic('help')}</span>Как пользоваться приложением
       </button>
@@ -1774,126 +1797,6 @@ function showGuide(){
 }
 
 // ============================================================
-// 6.5. СЛУЖБА ПОДДЕРЖКИ (SUPPORT TICKETS)
-// ============================================================
-let SUPPORT_DATA = null;
-async function openSupportModal(){
-  openModal('<div class="empty"><span class="spin"></span> Загрузка обращений…</div>');
-  try{
-    SUPPORT_DATA = await api('/api/support/tickets');
-    renderSupportModal();
-  }catch(e){
-    openModal(`
-      <div class="row"><div class="subj-name">${ic('messageSquare')} Служба поддержки</div>
-        <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button></div>
-      <div class="card" style="margin-top:12px">${errBox(e)}</div>`);
-  }
-}
-
-function renderSupportModal(){
-  const d = SUPPORT_DATA; if(!d) return;
-  const isApp = d.max_attempts === null;
-  const attempts = d.attempts || 0;
-  const rem = isApp ? '∞' : Math.max(0, 3 - attempts);
-  const tkts = d.tickets || [];
-  
-  const badgeHtml = isApp
-    ? `<span class="badge b-green">${ic('check','ic-sm')} Без ограничений</span>`
-    : `<span class="badge ${attempts >= 3 ? 'b-red' : 'b-amber'}">${ic('clock','ic-sm')} Обращений: ${attempts}/3</span>`;
-
-  let html = `
-    <div class="row" style="margin-bottom:12px">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <div class="subj-name" style="font-size:16.5px">${ic('messageSquare')} Служба поддержки</div>
-        ${badgeHtml}
-      </div>
-      <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
-    </div>
-  `;
-
-  if(!isApp && attempts >= 3){
-    html += `
-      <div class="card" style="border-left:4px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface));margin:8px 0 14px">
-        <div style="font-weight:750;color:var(--danger)">Лимит обращений исчерпан (3 из 3)</div>
-        <div class="muted" style="margin-top:3px;font-size:12.5px">Для неодобренных пользователей действует лимит в 3 обращения. Ожидайте ответа администратора или одобрения доступа.</div>
-      </div>
-    `;
-  } else {
-    html += `
-      <div class="card" style="margin:8px 0 14px;border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 3%,var(--surface))">
-        <div style="font-weight:750;color:var(--accent);margin-bottom:4px;font-size:13.5px">${ic('messageSquare','ic-sm')} Задать вопрос администратору</div>
-        <div class="muted" style="font-size:12px;margin-bottom:8px">
-          ${isApp ? 'Напишите ваш вопрос или опишите проблему:' : `Осталось обращений: <b>${rem} из 3</b>. Напишите ваш вопрос:`}
-        </div>
-        <textarea id="sp-text" rows="3" placeholder="Опишите вопрос подробно…" style="margin-bottom:8px"></textarea>
-        <div class="row">
-          <span class="muted" style="font-size:11.5px">Ответ придет в Telegram и здесь</span>
-          <button class="act primary btn-sm" id="sp-btn" onclick="submitSupportTicket()">${ic('send','ic-sm')} Отправить</button>
-        </div>
-      </div>
-    `;
-  }
-
-  html += `<div style="font-weight:750;font-size:13.5px;color:var(--text-2);margin:14px 2px 8px">История ваших обращений (${tkts.length})</div>`;
-
-  if(!tkts.length){
-    html += `<div class="card" style="text-align:center;padding:24px 12px"><div class="muted">У вас пока нет обращений в поддержку.</div></div>`;
-  } else {
-    html += `<div style="display:flex;flex-direction:column;gap:10px">` + tkts.map(t => {
-      const isReplied = t.status === 'replied' && t.reply;
-      const stBadge = isReplied
-        ? `<span class="badge b-green">${ic('check','ic-sm')} Ответ получен</span>`
-        : (t.status === 'closed'
-            ? `<span class="badge b-red">${ic('x','ic-sm')} Закрыто</span>`
-            : `<span class="badge b-amber">${ic('clock','ic-sm')} На рассмотрении</span>`);
-      const dt = t.created_at ? new Date(t.created_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
-      const rdt = t.replied_at ? new Date(t.replied_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
-      
-      return `
-        <div class="card" style="padding:13px 14px">
-          <div class="row" style="margin-bottom:6px">
-            <div style="font-weight:750;font-size:13.5px">Обращение #${t.id} <span class="muted" style="font-weight:500;font-size:12px;margin-left:4px">${dt}</span></div>
-            ${stBadge}
-          </div>
-          <div style="font-size:13.5px;line-height:1.45;white-space:pre-wrap;background:var(--surface-2);padding:8px 10px;border-radius:10px;border:1px solid var(--line)">${esc(t.text)}</div>
-          ${isReplied ? `
-            <div style="margin-top:8px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface-2));padding:8px 11px;border-radius:0 10px 10px 0">
-              <div class="row" style="margin-bottom:3px">
-                <div style="font-weight:750;font-size:12.5px;color:var(--accent);display:flex;align-items:center;gap:4px">${ic('shield','ic-sm')} Ответ администратора</div>
-                <span class="muted" style="font-size:11px">${rdt}</span>
-              </div>
-              <div style="font-size:13.5px;line-height:1.45;white-space:pre-wrap;color:var(--text)">${esc(t.reply)}</div>
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }).join('') + `</div>`;
-  }
-
-  openModal(html);
-}
-
-async function submitSupportTicket(){
-  const ta = document.getElementById('sp-text');
-  const text = (ta?.value || '').trim();
-  if(!text) return toast('Напишите текст обращения');
-  const btn = document.getElementById('sp-btn');
-  if(btn){ btn.disabled = true; btn.textContent = 'Отправляю…'; }
-  try{
-    const r = await api('/api/support/create', {method:'POST', body:JSON.stringify({text})});
-    toast('Обращение #' + r.ticket_id + ' успешно отправлено!');
-    SUPPORT_DATA = await api('/api/support/tickets');
-    renderSupportModal();
-  }catch(e){
-    if(btn){ btn.disabled = false; btn.innerHTML = `${ic('send','ic-sm')} Отправить`; }
-    const m = e.data?.error === 'limit_exceeded'
-      ? 'Лимит обращений (3/3) исчерпан'
-      : (e.data?.error === 'need_text' ? 'Введите текст' : ('Ошибка: ' + e.message));
-    toast(m);
-  }
-}
-
-// ============================================================
 // 7. АДМИН ПАНЕЛЬ (ADMIN)
 // ============================================================
 let ADMIN_DATA=null, ADMIN_SUB='monitor', ADMIN_TICKET_FILTER='all';
@@ -1910,7 +1813,7 @@ async function loadAdmin(){
     ADMIN_DATA = {...uData, tickets: sData.all_tickets || [], open_count: sData.open_count || 0};
     renderAdmin();
   }catch(e){
-    box.innerHTML=errBox(e,'loadAdmin()');
+    box.innerHTML=errBox(e);
   }
 }
 function adminSub(s){ADMIN_SUB=s;PAGE.users=0;renderAdmin();}
