@@ -1193,7 +1193,6 @@
           b.className = `act ${b.dataset.v === v ? 'primary' : 'ghost'} btn-sm`;
         });
         if (v === 'cal') sched.innerHTML = renderCalendar(MY_ITEMS);
-        else if (v === 'month') sched.innerHTML = `<div id="cal-mount">${renderMonth(MY_ITEMS)}</div>`;
         else sched.innerHTML = renderDayList(MY_ITEMS);
         return;
       }
@@ -1211,7 +1210,6 @@
 
         let viewHtml = '';
         if (MY_VIEW === 'cal') viewHtml = renderCalendar(reg);
-        else if (MY_VIEW === 'month') viewHtml = `<div id="cal-mount">${renderMonth(reg)}</div>`;
         else viewHtml = renderDayList(reg);
 
         const sem = getSemesterInfo();
@@ -1228,9 +1226,8 @@
           <div class="row" style="margin:14px 0 10px">
             <div style="font-weight:800;font-size:16px">${ic('calendar')} Расписание</div>
             <div class="modes" style="margin:0">
-              <button class="act ${MY_VIEW === 'cal' ? 'primary' : 'ghost'} btn-sm" data-v="cal" onclick="setMyView('cal')">Неделя</button>
-              <button class="act ${MY_VIEW === 'month' ? 'primary' : 'ghost'} btn-sm" data-v="month" onclick="setMyView('month')">Месяц</button>
-              <button class="act ${MY_VIEW === 'list' ? 'primary' : 'ghost'} btn-sm" data-v="list" onclick="setMyView('list')">По дням</button>
+              <button class="act ${MY_VIEW === 'cal' ? 'primary' : 'ghost'} btn-sm" data-v="cal" onclick="setMyView('cal')">Неделя (сетка)</button>
+              <button class="act ${MY_VIEW === 'list' ? 'primary' : 'ghost'} btn-sm" data-v="list" onclick="setMyView('list')">По дням (список)</button>
             </div>
           </div>
 
@@ -1824,6 +1821,9 @@
       loadAdmin();
     }
 
+    let USER_FILTER = 'all';
+    function setUserFilter(f) { USER_FILTER = f; renderAdminSub(); }
+
     async function renderAdminSub() {
       const el = document.getElementById('admin-sub-content');
       if (!el) return;
@@ -1832,25 +1832,55 @@
         try {
           const d = await api('/api/admin/users');
           ADMIN_DATA = d;
-          const users = d.users || [];
+          const allUsers = d.users || [];
+          const pending = allUsers.filter(u => u.status === 'pending');
+          const approved = allUsers.filter(u => u.status === 'approved');
+          const blocked = allUsers.filter(u => u.status === 'blocked');
+
+          let filtered = allUsers;
+          if (USER_FILTER === 'pending') filtered = pending;
+          else if (USER_FILTER === 'approved') filtered = approved;
+          else if (USER_FILTER === 'blocked') filtered = blocked;
+
           el.innerHTML = `
-            <div class="muted" style="margin-bottom:12px">Всего: <b>${users.length}</b> · Одобрено: <b>${d.approved} / ${d.max_users}</b></div>
-            ${users.map(u => `
-              <div class="card">
+            <div class="card" style="padding:12px 14px;margin-bottom:12px">
+              <div class="row">
+                <div class="muted">Лимит: <b>${d.approved} / ${d.max_users}</b> юзеров</div>
+                <div style="display:flex;gap:6px">
+                  <button class="act ghost btn-sm" onclick="addUserWhitelistModal()">${ic('plus', 'ic-sm')} Вайтлист</button>
+                  ${pending.length ? `<button class="act primary btn-sm" onclick="approveAllPending()">${ic('check', 'ic-sm')} Одобрить все (${pending.length})</button>` : ''}
+                </div>
+              </div>
+            </div>
+
+            <div class="modes" style="margin-bottom:12px">
+              <button class="act ${USER_FILTER === 'all' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('all')">Все (${allUsers.length})</button>
+              <button class="act ${USER_FILTER === 'pending' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('pending')">Ожидают (${pending.length})</button>
+              <button class="act ${USER_FILTER === 'approved' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('approved')">Одобрены (${approved.length})</button>
+              <button class="act ${USER_FILTER === 'blocked' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('blocked')">Блок (${blocked.length})</button>
+            </div>
+
+            ${filtered.map(u => `
+              <div class="card" style="margin-bottom:10px">
                 <div class="row">
                   <div>
                     <div class="subj-name">${esc(u.name || u.username || u.tg_id)}</div>
-                    <div class="muted" style="margin-top:2px">@${esc(u.username || '—')} · ID ${u.tg_id}</div>
+                    <div class="muted" style="margin-top:2px;font-size:12px">
+                      @${esc(u.username || 'нет')} · ID: <b>${u.tg_id}</b>
+                      ${u.narxoz_username ? ` · <span style="color:var(--text-1)">${esc(u.narxoz_username)}</span>` : ''}
+                    </div>
                   </div>
-                  <span class="badge ${u.status === 'approved' ? 'b-green' : (u.status === 'pending' ? 'b-amber' : 'b-red')}">${u.status}</span>
+                  <span class="badge ${u.status === 'approved' ? 'b-green' : (u.status === 'pending' ? 'b-amber' : 'b-red')}">
+                    ${u.status === 'approved' ? 'Одобрен' : (u.status === 'pending' ? 'Ожидает' : 'Заблокирован')}
+                  </span>
                 </div>
-                <div class="acts" style="margin-top:10px">
-                  ${u.status !== 'approved' ? `<button class="act primary btn-sm" onclick='admAction("approve", ${u.tg_id})'>Одобрить</button>` : ''}
-                  ${u.status !== 'blocked' ? `<button class="act ghost btn-sm" onclick='admAction("block", ${u.tg_id})'>Блок</button>` : ''}
-                  <button class="act danger btn-sm" onclick='admDelete(${u.tg_id})'>Удалить</button>
+                <div class="acts" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+                  ${u.status !== 'approved' ? `<button class="act primary btn-sm" onclick='admAction("approve", ${u.tg_id})'>${ic('check')} Одобрить</button>` : ''}
+                  ${u.status !== 'blocked' ? `<button class="act ghost btn-sm" onclick='admAction("block", ${u.tg_id})'>${ic('x')} Блок</button>` : ''}
+                  <button class="act danger btn-sm" onclick='admDelete(${u.tg_id})'>${ic('trash')} Удалить</button>
                 </div>
               </div>
-            `).join('') || `<div class="empty">Пользователей нет</div>`}
+            `).join('') || `<div class="empty">В этой категории нет пользователей</div>`}
           `;
         } catch (e) { el.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; }
       } else if (ADMIN_SUB === 'metrics') {
@@ -1922,6 +1952,40 @@
       try {
         await api('/api/admin/delete', { method: 'POST', body: JSON.stringify({ tg_id: id }) });
         toast('Удален');
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message); }
+    }
+
+    function addUserWhitelistModal() {
+      openModal(`
+        <div class="row" style="margin-bottom:12px">
+          <div class="subj-name" style="font-size:16px">Добавить в вайтлист</div>
+          <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+        </div>
+        <label class="f">Username пользователя
+          <input id="wl-user" placeholder="@username">
+        </label>
+        <button class="act primary" style="width:100%" onclick="submitWhitelist()">Добавить в список</button>
+      `);
+    }
+
+    async function submitWhitelist() {
+      const u = (document.getElementById('wl-user')?.value || '').trim();
+      if (!u) return toast('Введите username');
+      try {
+        await api('/api/admin/preapprove', { method: 'POST', body: JSON.stringify({ username: u }) });
+        toast('Пользователь добавлен в вайтлист!');
+        closeModal();
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message); }
+    }
+
+    async function approveAllPending() {
+      if (!confirm('Одобрить все ожидающие заявки?')) return;
+      toast('Одобряю заявки…');
+      try {
+        const r = await api('/api/admin/approve_all', { method: 'POST' });
+        toast(`Одобрено заявок: ${r.approved_count || 0}`);
         renderAdminSub();
       } catch (e) { toast('Ошибка: ' + e.message); }
     }

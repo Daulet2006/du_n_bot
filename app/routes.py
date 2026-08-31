@@ -240,6 +240,14 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/admin/approve":
                     ok, m = admin_approve(body["tg_id"])
                     return self._send(200, {"ok": ok, "message": m})
+                if u.path == "/api/admin/approve_all":
+                    cnt = 0
+                    for u_item in users_list():
+                        if u_item.get("status") == "pending":
+                            ok, _ = admin_approve(u_item["tg_id"])
+                            if ok:
+                                cnt += 1
+                    return self._send(200, {"ok": True, "approved_count": cnt})
                 if u.path == "/api/admin/block":
                     ok, m = admin_block(body["tg_id"])
                     return self._send(200, {"ok": ok, "message": m})

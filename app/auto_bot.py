@@ -81,22 +81,7 @@ def metrics_hourly():
             log.warning("metrics_hourly: %s", e)
 
 
-# ============================================================
-# OWNER: миграция legacy targets.json в БД
-# ============================================================
 
-def migrate_targets_json():
-    if not config.OWNER_ID or not TARGETS_FILE.exists():
-        return
-    if load_targets(config.OWNER_ID):
-        return
-    try:
-        for t in json.loads(TARGETS_FILE.read_text(encoding="utf-8")):
-            if t.get("id"):
-                upsert_target(config.OWNER_ID, t)
-        log.info("targets.json импортирован в БД для владельца.")
-    except Exception as e:
-        log.warning("migrate_targets_json: %s", e)
 
 
 # ============================================================
@@ -132,7 +117,6 @@ def main():
 
     config.AUTH = Auth(USERNAME, PASSWORD, uid=str(config.OWNER_ID or "owner"))
     config.AUTH.login()
-    migrate_targets_json()
     set_bot_commands()
     start_http_server()
     threading.Thread(target=metrics_hourly, daemon=True).start()
