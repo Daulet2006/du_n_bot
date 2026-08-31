@@ -16,8 +16,8 @@ from config import (MAX_USERS_DEFAULT, STATE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_
 from db import (count_approved, load_targets, setting_get, setting_set, ticket_close,
                 ticket_count, ticket_create, ticket_get, ticket_open_count,
                 ticket_reply, tickets_all, tickets_user, user_get,
-                user_set_status, users_approved_ids, users_list)
-from narxoz import _request, drop_user_auth
+                user_set_status, user_upsert_request, users_approved_ids, users_list)
+from narxoz import ApiError, Auth, _request, drop_user_auth
 from metrics import metrics_text
 
 _tg_chat_id = TELEGRAM_CHAT_ID
@@ -484,6 +484,54 @@ def _handle_update(upd):
             notify(f"⚠️ Обращение #{tid} не найдено.")
         return
 
+    # ---- /login диалог (STATE-machine) ----
+    login_state_key = f"login_state_{sender}"
+    ls = STATE.get(login_state_key)
+    if ls and not text.startswith("/"):
+        step = ls.get("step")
+        if step == "await_login":
+            STATE[login_state_key]["login"] = text
+            STATE[login_state_key]["step"] = "await_pass"
+            notify_user(sender, "🔒 Шаг 2 из 2 — введите ваш пароль du.narxoz.kz:\n\n"
+                                "⚠️ Отправьте пароль следующим сообщением. "
+                                "Сообщение с паролем будет автоматически удалено из STATE после проверки.\n"
+                                "Для отмены: /cancel")
+            return
+        if step == "await_pass":
+            nu = ls.get("login", "")
+            np = text
+            STATE.pop(login_state_key, None)
+            notify_user(sender, "⏳ Проверяю данные du.narxoz.kz… (обычно 5-15 сек)")
+            try:
+                Auth(nu, np, uid=sender).login()
+            except ApiError as e:
+                bad = e.status in (400, 401, 403, 404)
+                if bad:
+                    notify_user(sender, "❌ Неверный логин или пароль du.narxoz.kz.\n"
+                                        "Проверьте данные и попробуйте ещё раз: /login\n"
+                                        "Если не получается — напишите /support в поддержку.")
+                else:
+                    notify_user(sender, "⚠️ Портал du.narxoz.kz недоступен. Попробуйте через несколько минут: /login")
+                return
+            except RuntimeError:
+                notify_user(sender, "❌ Неверный логин или пароль. Попробуйте ещё раз: /login")
+                return
+            except Exception:
+                notify_user(sender, "⚠️ Ошибка связи. Попробуйте через несколько минут: /login")
+                return
+            from config import enc
+            rec = user_upsert_request(sender, sender_user, sender_name, nu, enc(np))
+            drop_user_auth(sender)
+            if (rec and rec.get("status") == "approved") or maybe_auto_approve(sender, sender_user):
+                notify_user(sender, "✅ Данные верны! Доступ автоматически одобрен.\n"
+                                    "Откройте панель: /app")
+            else:
+                notify_new_request(sender, sender_name, sender_user)
+                notify_user(sender, "✅ Данные du.narxoz.kz проверены! Заявка отправлена администратору.\n"
+                                    "Как только доступ будет одобрен — придёт уведомление.\n"
+                                    "Чтобы проверить статус: /status")
+            return
+
     if not text.startswith("/"):
         return
     cmd = text.split()[0].lstrip("/").split("@")[0].lower()
@@ -493,8 +541,33 @@ def _handle_update(upd):
         if cmd == "start":
             notify_user(sender, "Narxoz Stream Bot\n"
                                 "Откройте панель управления кнопкой ниже.\n"
-                                "Команды: /app, /status, /support, /help")
+                                "Команды: /app, /login, /status, /support, /help")
         send_app_button(sender)
+        return
+
+    if cmd in ("login", "register", "signin"):
+        rec = user_get(sender)
+        if rec and rec.get("status") == "approved":
+            notify_user(sender, "✅ Вы уже зарегистрированы и доступ одобрен.\n"
+                                "Откройте панель: /app")
+            return
+        if rec and rec.get("status") == "blocked":
+            notify_user(sender, "❌ Доступ заблокирован. Обратитесь к администратору: /support")
+            return
+        login_state_key = f"login_state_{sender}"
+        STATE[login_state_key] = {"step": "await_login"}
+        notify_user(sender, "🔐 Регистрация через du.narxoz.kz\n\n"
+                            "Шаг 1 из 2 — введите логин du.narxoz.kz (вашу студенческую почту):\n\n"
+                            "📌 Пример: ivan.petrov@narxoz.kz\n\n"
+                            "Для отмены: /cancel")
+        return
+
+    if cmd == "cancel":
+        login_state_key = f"login_state_{sender}"
+        if STATE.pop(login_state_key, None):
+            notify_user(sender, "❌ Регистрация отменена.")
+        else:
+            notify_user(sender, "Нет активного диалога.")
         return
 
     if cmd in ("support", "ticket", "helpdesk"):
@@ -534,9 +607,10 @@ def _handle_update(upd):
                 "• Планировщик — автоматический расчет расписания под работу или учёбу без окон.\n"
                 "• Цели — управление активными слежками и цепочками (авто-запись / уведомления).\n"
                 "• Поддержка — отправьте /support <вопрос> для связи с администратором.\n\n"
-                "Команды: /app, /status, /support, /help\n"
+                "Команды: /app, /login, /status, /support, /help\n"
                 + ("Доступ: активен" if status == "approved"
-                   else "Доступ: требуется вход через /app (логин и пароль Narxoz)."))
+                   else "Доступ: зарегистрируйтесь через /login (логин и пароль du.narxoz.kz) или /app."))
+
         else:
             send_app_button(sender)
         return

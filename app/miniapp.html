@@ -483,28 +483,33 @@ function loginHelp(){
     <div class="row"><div class="subj-name" style="font-size:16px">${ic('help')} Как войти</div>
       <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button></div>
     <div class="card" style="margin:12px 0;border:1.5px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface))">
-      <div style="font-weight:750;color:var(--danger)">Вход по ПОЧТЕ и паролю, НЕ через кнопку «Microsoft».</div>
-      <div class="muted" style="margin-top:4px">Используйте логин (почту Narxoz) и пароль, которые подходят для входа на du.narxoz.kz.</div></div>
-    <div class="card" style="margin:8px 0"><div class="muted" style="line-height:1.6">
-      <b>1.</b> Логин — студенческая почта, например <b>ivan.petrov@narxoz.kz</b>.<br>
-      <b>2.</b> Пароль — пароль от учётной записи du.narxoz.kz.<br>
-      <b>3.</b> Если обычно входите через «Sign in with Microsoft» — установите или сбросьте пароль Microsoft, затем введите его здесь.<br>
-      <b>4.</b> Введите данные в форму и нажмите «Отправить заявку».</div></div>
-    <div class="muted" style="font-size:12px">Пароль хранится в зашифрованном виде и используется исключительно для авторизации в Narxoz от вашего имени.</div>`);
+      <div style="font-weight:750;color:var(--danger);font-size:15px">Нужны логин и пароль от <b>du.narxoz.kz</b></div>
+      <div class="muted" style="margin-top:5px;line-height:1.5">Это <b>не</b> кнопка «Sign in with Microsoft». Нужен именно прямой пароль du.narxoz.kz.</div></div>
+    <div class="card" style="margin:8px 0"><div class="muted" style="line-height:1.7">
+      <b>1.</b> Логин du.narxoz.kz — ваша студенческая почта:<br>
+      &nbsp;&nbsp;&nbsp;например <b>ivan.petrov@narxoz.kz</b><br>
+      <b>2.</b> Пароль du.narxoz.kz — пароль, которым вы входите на <b>du.narxoz.kz</b>.<br>
+      <b>3.</b> Если входили только через «Microsoft» — сбросьте пароль на du.narxoz.kz, затем введите его здесь.<br>
+      <b>4.</b> Также можно зарегистрироваться прямо в боте: отправьте <b>/login</b></div></div>
+    <div class="card" style="border:1px solid var(--line)">
+      <div style="font-weight:700;font-size:13px;margin-bottom:4px">${ic('messageSquare','ic-sm')} Не получается войти?</div>
+      <div class="muted" style="font-size:12.5px">Напишите в <span onclick="closeModal();openSupportModal()" style="color:var(--accent);cursor:pointer;font-weight:700">службу поддержки</span> — администратор поможет вручную.</div>
+    </div>
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Пароль хранится в зашифрованном виде и используется исключительно для авторизации в Narxoz от вашего имени.</div>`);
 }
 function screenRequest(){
   chrome(false);
   document.getElementById('app').innerHTML=`<div class="center view-animate" style="text-align:left;padding-top:10px">
     <div style="text-align:center;font-size:36px;color:var(--accent);margin-bottom:8px">${ic('lock')}</div>
     <h2 style="text-align:center;margin:0 0 6px;font-weight:800;letter-spacing:-0.02em">Вход в систему</h2>
-    <p class="muted" style="text-align:center;margin:0 0 16px;line-height:1.45">Для отображения вашего расписания и автоматической записи на потоки подключите аккаунт <b>du.narxoz.kz</b>.</p>
+    <p class="muted" style="text-align:center;margin:0 0 16px;line-height:1.45">Введите логин и пароль от <b>du.narxoz.kz</b>.<br><span style="font-size:12px">Или отправьте <b style=\'color:var(--accent)\'>/login</b> боту прямо в Telegram.</span></p>
     <div class="card" style="border:1px solid var(--line);box-shadow:var(--shadow)">
       <label class="f">Ваше имя (как отображать)
         <input id="rq-name" value="${esc(ME.name||'')}" placeholder="Иван"></label>
-      <label class="f">Почта Narxoz (логин)
-        <input id="rq-login" placeholder="например: ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
-      <label class="f">Пароль от du.narxoz.kz
-        <input id="rq-pass" type="password" placeholder="Пароль"></label>
+      <label class="f">Логин du.narxoz.kz
+        <input id="rq-login" placeholder="ivan.petrov@narxoz.kz" autocapitalize="off" autocorrect="off" inputmode="email"></label>
+      <label class="f">Пароль du.narxoz.kz
+        <input id="rq-pass" type="password" placeholder="Пароль от du.narxoz.kz"></label>
       <button class="big" id="rq-btn" onclick="submitRequest()">${ic('check')} Отправить заявку</button>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
         <span onclick="loginHelp()" style="color:var(--accent);cursor:pointer;font-weight:650;font-size:13px;display:flex;align-items:center;gap:5px">${ic('help','ic-sm')} Помощь со входом</span>
