@@ -25,8 +25,8 @@ import config
 import notify as notify_mod
 from config import (ADMIN_ID, AUTH_FAIL, CHECK_INTERVAL, HTTP_PORT, PASSWORD, STATE,
                     TARGETS_FILE, USER_PAUSE, USERNAME, WEBAPP_URL, _fernet, log)
-from db import (backup, load_targets, migrate, setting_get, upsert_target,
-                users_approved_ids)
+from db import (backup, count_approved, load_targets, migrate, setting_get, upsert_target,
+                users_approved_ids, users_list)
 from metrics import request_stats, server_metrics
 from narxoz import ApiError, Auth, drop_user_auth, get_auth_for
 from notify import (notify, notify_user, set_bot_commands, tg_drain,
@@ -140,7 +140,6 @@ def main():
     threading.Thread(target=backup_daily, daemon=True).start()
 
     import platform
-    from db import count_approved
     approved_now = count_approved()
     users_total = len(users_list())
     notify(
