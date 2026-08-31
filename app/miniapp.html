@@ -592,6 +592,23 @@
     const fmtM = m => String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
     const mmv = t => { if (!t) return null; const p = t.trim().split(':'); return p.length < 2 ? null : parseInt(p[0]) * 60 + parseInt(p[1]); };
 
+    function fmtSlot(sl) {
+      if (!sl) return '';
+      if (typeof sl === 'string') {
+        const parts = sl.split(' ');
+        if (parts.length >= 2) {
+          const d = dayRu(parts[0]);
+          const rest = parts.slice(1).join(' ');
+          return `${d} ${rest}`;
+        }
+        return sl;
+      }
+      const d = dayRu(sl.day || '');
+      const t = sl.time || '';
+      const r = sl.room ? ` (ауд. ${sl.room})` : '';
+      return `${d} ${t}${r}`.trim();
+    }
+
     function fmtDateRu(isoStr) {
       if (!isoStr) return '';
       const p = isoStr.split('-');
@@ -656,7 +673,7 @@
     let CAL_OFFSET = 0;
 
     function getSemesterInfo() {
-      if (!ME.acad_start && !ME.acad_end) return { hasDates: false, inSemester: true, status: 'active', text: '' };
+      if (!ME.acad_start && !ME.acad_end) return { hasDates: false, inSemester: true, status: 'active', daysUntil: null, daysLeft: null, text: '' };
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const start = ME.acad_start || '';
@@ -666,13 +683,13 @@
         const sDate = new Date(start + 'T00:00:00');
         const diffDays = Math.max(1, Math.ceil((sDate - now) / (1000 * 60 * 60 * 24)));
         return {
-          hasDates: true, inSemester: false, status: 'before', daysUntil: diffDays, start, end,
+          hasDates: true, inSemester: false, status: 'before', daysUntil: diffDays, daysLeft: diffDays, start, end,
           text: `Семестр начнётся через ${diffDays} дн. (${fmtDateRu(start)})`
         };
       }
       if (end && todayStr > end) {
         return {
-          hasDates: true, inSemester: false, status: 'after', start, end,
+          hasDates: true, inSemester: false, status: 'after', daysUntil: 0, daysLeft: 0, start, end,
           text: `Семестр завершён (${fmtDateRu(end)})`
         };
       }
@@ -682,9 +699,41 @@
         daysLeft = Math.max(0, Math.ceil((eDate - now) / (1000 * 60 * 60 * 24)));
       }
       return {
-        hasDates: true, inSemester: true, status: 'active', daysLeft, start, end,
+        hasDates: true, inSemester: true, status: 'active', daysUntil: 0, daysLeft, start, end,
         text: daysLeft !== null ? `До окончания семестра: ${daysLeft} дн.` : 'Семестр активен'
       };
+    }
+
+    function renderSemBanner(sem) {
+      if (!sem || !sem.hasDates) return '';
+      if (sem.status === 'before') {
+        return `
+          <div class="card" style="border:1px solid var(--accent);background:var(--accent-weak);margin-bottom:12px">
+            <div class="row">
+              <div>
+                <div style="font-weight:750;color:var(--accent)">🌴 Каникулы · До начала семестра: ${sem.daysUntil} дн.</div>
+                <div class="muted" style="margin-top:2px">Учебный период: ${fmtDateRu(sem.start)} — ${fmtDateRu(sem.end || '…')}</div>
+              </div>
+              <span class="badge b-blue">Каникулы</span>
+            </div>
+          </div>`;
+      }
+      if (sem.status === 'after') {
+        return `
+          <div class="card" style="margin-bottom:12px">
+            <div class="row">
+              <div class="muted">Семестр завершён (${fmtDateRu(sem.end)})</div>
+              <span class="badge b-amber">Завершён</span>
+            </div>
+          </div>`;
+      }
+      return `
+        <div class="card" style="padding:10px 14px;margin-bottom:12px">
+          <div class="row">
+            <div class="muted" style="font-size:12.5px">Семестр: <b>${fmtDateRu(sem.start)} — ${fmtDateRu(sem.end)}</b></div>
+            ${sem.daysLeft != null ? `<span class="badge b-blue">До конца: ${sem.daysLeft} дн.</span>` : `<span class="badge b-green">Активен</span>`}
+          </div>
+        </div>`;
     }
 
     function isDateInSemester(y, m, d) {
@@ -786,37 +835,7 @@
         tev.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 
         const sem = getSemesterInfo();
-        let semBanner = '';
-        if (sem.hasDates) {
-          if (sem.status === 'before') {
-            semBanner = `
-              <div class="card" style="border:1px solid var(--accent);background:var(--accent-weak)">
-                <div class="row">
-                  <div>
-                    <div style="font-weight:750;color:var(--accent)">🌴 Каникулы · До начала семестра: ${sem.daysUntil} дн.</div>
-                    <div class="muted" style="margin-top:2px">Учебный период: ${fmtDateRu(sem.start)} — ${fmtDateRu(sem.end || '…')}</div>
-                  </div>
-                  <span class="badge b-blue">Каникулы</span>
-                </div>
-              </div>`;
-          } else if (sem.status === 'after') {
-            semBanner = `
-              <div class="card">
-                <div class="row">
-                  <div class="muted">Семестр завершён (${fmtDateRu(sem.end)})</div>
-                  <span class="badge b-amber">Завершён</span>
-                </div>
-              </div>`;
-          } else {
-            semBanner = `
-              <div class="card">
-                <div class="row">
-                  <div class="muted">Семестр: <b>${fmtDateRu(sem.start)} — ${fmtDateRu(sem.end)}</b></div>
-                  ${sem.daysLeft !== null ? `<span class="badge b-blue">Осталось: ${sem.daysLeft} дн.</span>` : `<span class="badge b-green">Активен</span>`}
-                </div>
-              </div>`;
-          }
-        }
+        const semBanner = renderSemBanner(sem);
 
         let todayHtml = '';
         if (sem.hasDates && !sem.inSemester) {
@@ -1068,7 +1087,7 @@
                   </span>
                 </div>
                 <div class="muted" style="margin-top:6px;font-size:12px">
-                  ${(st.slots || []).map(sl => `${dayRu(sl.day)} ${sl.time} (ауд. ${sl.room || '—'})`).join(' · ')}
+                  ${(st.slots || []).map(fmtSlot).join(' · ')}
                 </div>
                 <div class="acts" style="margin-top:10px">
                   ${isEnrolled ? `<span class="badge b-green">${ic('check', 'ic-sm')} Текущий поток</span>` : `
@@ -1156,7 +1175,20 @@
     let MY_ITEMS = [];
     let MY_VIEW = 'cal';
 
-    function setMyView(v) { MY_VIEW = v; loadMy(); }
+    function setMyView(v) {
+      MY_VIEW = v;
+      const sched = document.getElementById('my-sched');
+      if (sched && MY_ITEMS) {
+        document.querySelectorAll('#view-my .modes button').forEach(b => {
+          b.className = `act ${b.dataset.v === v ? 'primary' : 'ghost'} btn-sm`;
+        });
+        if (v === 'cal') sched.innerHTML = renderCalendar(MY_ITEMS);
+        else if (v === 'month') sched.innerHTML = `<div id="cal-mount">${renderMonth(MY_ITEMS)}</div>`;
+        else sched.innerHTML = renderDayList(MY_ITEMS);
+        return;
+      }
+      loadMy();
+    }
 
     function loadMy() {
       cachedGet('/api/my', (data, fc, err) => {
@@ -1173,17 +1205,7 @@
         else viewHtml = renderDayList(reg);
 
         const sem = getSemesterInfo();
-        let semBanner = '';
-        if (sem.hasDates) {
-          semBanner = `
-            <div class="card" style="padding:10px 14px;margin-bottom:12px">
-              <div class="row">
-                <div class="muted" style="font-size:12.5px">Семестр: <b>${fmtDateRu(sem.start)} — ${fmtDateRu(sem.end)}</b></div>
-                ${sem.daysLeft !== null ? `<span class="badge b-blue">До конца: ${sem.daysLeft} дн.</span>` : `<span class="badge b-green">Активен</span>`}
-              </div>
-            </div>
-          `;
-        }
+        const semBanner = renderSemBanner(sem);
 
         box.innerHTML = `
           ${semBanner}
@@ -1196,9 +1218,9 @@
           <div class="row" style="margin:14px 0 10px">
             <div style="font-weight:800;font-size:16px">${ic('calendar')} Расписание</div>
             <div class="modes" style="margin:0">
-              <button class="act ${MY_VIEW === 'cal' ? 'primary' : 'ghost'} btn-sm" onclick="setMyView('cal')">Неделя</button>
-              <button class="act ${MY_VIEW === 'month' ? 'primary' : 'ghost'} btn-sm" onclick="setMyView('month')">Месяц</button>
-              <button class="act ${MY_VIEW === 'list' ? 'primary' : 'ghost'} btn-sm" onclick="setMyView('list')">По дням</button>
+              <button class="act ${MY_VIEW === 'cal' ? 'primary' : 'ghost'} btn-sm" data-v="cal" onclick="setMyView('cal')">Неделя</button>
+              <button class="act ${MY_VIEW === 'month' ? 'primary' : 'ghost'} btn-sm" data-v="month" onclick="setMyView('month')">Месяц</button>
+              <button class="act ${MY_VIEW === 'list' ? 'primary' : 'ghost'} btn-sm" data-v="list" onclick="setMyView('list')">По дням</button>
             </div>
           </div>
 

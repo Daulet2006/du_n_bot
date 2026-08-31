@@ -293,9 +293,9 @@ def api_streams(auth, q):
     out = []
     for s in fetch_streams(auth, t):
         students, capacity, free = stream_seats(s)
-        conf = conflict_names(_slot_minutes(schedule_slots(s)), busy)
+        slots = schedule_slots(s)
         out.append({"id": s.get("id"), "code": s.get("code"), "teacher": teacher_name(s),
-                    "slots": [f"{day} {tt} · {room}" for (day, tt, room, _b) in schedule_slots(s)],
+                    "slots": [{"day": day, "time": tt, "room": room, "building": _b} for (day, tt, room, _b) in slots],
                     "students": students, "capacity": capacity, "free": free,
                     "conflict": bool(conf), "conflict_with": conf})
     return out
