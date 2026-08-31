@@ -184,12 +184,21 @@ def send_app_button(chat_id):
 def notify_new_request(tg_id, name, username):
     if not config.OWNER_ID or not TELEGRAM_BOT_TOKEN:
         return
+    uname_str = f"@{username}" if username else "—"
     payload = {
         "chat_id": str(config.OWNER_ID),
-        "text": f"Запрос доступа:\n• Имя: {name or '—'}\n• Telegram: @{username or '—'}\n• ID: {tg_id}",
+        "text": (
+            "🔔 НОВАЯ ЗАЯВКА НА ДОСТУП\n"
+            "─" * 28 + "\n"
+            f"👤 Имя:     {name or '—'}\n"
+            f"📲 Telegram: {uname_str}\n"
+            f"🔑 ID:       {tg_id}\n"
+            "─" * 28 + "\n"
+            "⤵️ Одобрить или заблокировать:"
+        ),
         "reply_markup": {"inline_keyboard": [[
-            {"text": "Одобрить", "callback_data": f"ap:{tg_id}"},
-            {"text": "Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
+            {"text": "✅ Одобрить", "callback_data": f"ap:{tg_id}"},
+            {"text": "🚫 Заблокировать", "callback_data": f"bl:{tg_id}"}]]},
     }
     try:
         _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -201,17 +210,28 @@ def notify_new_request(tg_id, name, username):
 def notify_new_ticket(ticket_id, tg_id, name, username, text, attempts_count=1, is_approved=False):
     if not config.OWNER_ID or not TELEGRAM_BOT_TOKEN:
         return
-    st_info = "● Одобрен" if is_approved else f"⏳ Не одобрен (попытка {attempts_count}/3)"
+    uname_str = f"@{username}" if username else "—"
+    if is_approved:
+        st_info = "✅ Доступ активен"
+    else:
+        bar = "🟦" * attempts_count + "⬜" * (3 - attempts_count)
+        st_info = f"⏳ Не одобрен {bar} {attempts_count}/3"
     payload = {
         "chat_id": str(config.OWNER_ID),
-        "text": f"💬 Новое обращение в поддержку (#{ticket_id}):\n"
-                f"• От: {name or '—'} (@{username or '—'}) [ID: {tg_id}]\n"
-                f"• Статус: {st_info}\n"
-                f"• Текст:\n{text}\n\n"
-                f"Для ответа отправьте:\n/reply {ticket_id} <текст ответа>",
+        "text": (
+            f"💬 ОБРАЩЕНИЕ #{ticket_id} — ПОДДЕРЖКА\n"
+            "─" * 28 + "\n"
+            f"👤 {name or '—'} ({uname_str})\n"
+            f"🔑 ID: {tg_id}\n"
+            f"📂 Статус: {st_info}\n"
+            "─" * 28 + "\n"
+            f"📝 {text}\n"
+            "─" * 28 + "\n"
+            f"⤵️ /reply {ticket_id} <текст>"
+        ),
         "reply_markup": {"inline_keyboard": [[
             {"text": f"💬 Ответить #{ticket_id}", "callback_data": f"tk:{ticket_id}"},
-            {"text": "Одобрить доступ", "callback_data": f"ap:{tg_id}"}]]},
+            {"text": "✅ Одобрить доступ", "callback_data": f"ap:{tg_id}"}]]},
     }
     try:
         _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -223,45 +243,78 @@ def notify_new_ticket(ticket_id, tg_id, name, username, text, attempts_count=1, 
 def notify_ticket_reply(ticket_id, tg_id, reply_text):
     if not TELEGRAM_BOT_TOKEN or not tg_id:
         return
-    msg = f"💬 Ответ поддержки на обращение #{ticket_id}:\n\n{reply_text}\n\n" \
-          f"Вы также можете просмотреть историю в мини-аппе (/app)."
+    msg = (
+        f"💬 ОТВЕТ НА ВАШЕ ОБРАЩЕНИЕ #{ticket_id}\n"
+        "─" * 28 + "\n"
+        f"{reply_text}\n"
+        "─" * 28 + "\n"
+        "📱 История в мини-апп: /app"
+    )
     notify_user(tg_id, msg, dedup=False)
 
 
 def tickets_admin_text(status=None):
     ts = tickets_all(status=status, limit=15)
-    if not ts:
-        return "Обращений в поддержку пока нет." if not status else f"Обращений со статусом '{status}' нет."
     open_cnt = ticket_open_count()
-    lines = [f"Обращения в поддержку (всего {len(ts)}, ожидают ответа: {open_cnt}):\n"]
+    if not ts:
+        msg = "Обращений пока нет." if not status else f"Нет обращений со статусом '{status}'."
+        return f"💬 ПОДДЕРЖКА\n" + "─" * 28 + f"\n{msg}"
+    lines = [
+        "💬 ОБРАЩЕНИЯ В ПОДДЕРЖКУ",
+        "─" * 28,
+        f"Всего: {len(ts)} · Ожидают ответа: {open_cnt}",
+        "",
+    ]
     for t in ts:
-        st_mark = "⏳" if t["status"] == "open" else ("✅" if t["status"] == "replied" else "✕")
+        if t["status"] == "open":
+            icon = "⏳"
+        elif t["status"] == "replied":
+            icon = "✅"
+        else:
+            icon = "🔒"
         uname = f"@{t['user_username']}" if t.get("user_username") else (t.get("user_name") or str(t["tg_id"]))
-        lines.append(f"{st_mark} #{t['id']} · {uname} [ID: {t['tg_id']}]:\n«{t['text'][:80]}»")
+        lines.append(f"{icon} #{t['id']} · {uname} [ID: {t['tg_id']}]")
+        lines.append(f"   {t['text'][:80]}")
         if t.get("reply"):
-            lines.append(f"  ↳ Ответ: «{t['reply'][:80]}»")
+            lines.append(f"   ↳ Ответ: {t['reply'][:60]}")
         lines.append("")
-    lines.append("Для ответа отправьте: /reply <id> <текст>")
+    lines.append("─" * 28)
+    lines.append("/reply <id> <текст> — ответить")
     return "\n".join(lines).strip()
 
 
 def user_support_text(tg_id, is_approved, count):
     ts = tickets_user(tg_id, limit=5)
-    lines = ["💬 СЛУЖБА ПОДДЕРЖКИ\n"]
     if is_approved:
-        lines.append("Статус доступа: активен (обращения без ограничений).")
+        limit_line = "♾ Обращений без ограничений"
     else:
         rem = max(0, 3 - count)
-        lines.append(f"Использовано обращений: {count}/3 (осталось: {rem}).")
-    lines.append("\nЧтобы отправить вопрос или сообщить о проблеме:\n/support <ваш текст>\n")
+        bar = "🟦" * count + "⬜" * rem
+        limit_line = f"Использовано: {bar} {count}/3 (осталось: {rem})"
+    lines = [
+        "💬 СЛУЖБА ПОДДЕРЖКИ",
+        "─" * 28,
+        limit_line,
+        "",
+        "📝 Отправить вопрос:",
+        "/support <текст вашего вопроса>",
+    ]
     if ts:
-        lines.append("Ваши последние обращения:")
+        lines.append("\n📋 Ваши обращения:")
+        lines.append("─" * 28)
         for t in ts:
-            st = "⏳ На рассмотрении" if t["status"] == "open" else ("✅ Ответ получен" if t["status"] == "replied" else "✕ Закрыто")
-            lines.append(f"• #{t['id']} [{st}]: {t['text'][:60]}")
+            if t["status"] == "open":
+                st = "⏳ На рассмотрении"
+            elif t["status"] == "replied":
+                st = "✅ Отвечено"
+            else:
+                st = "🔒 Закрыто"
+            lines.append(f"{st} #{t['id']}")
+            lines.append(f"   {t['text'][:70]}")
             if t.get("reply"):
-                lines.append(f"  ↳ Ответ админа: {t['reply']}")
-    lines.append("\nВы также можете открыть поддержку в панели /app.")
+                lines.append(f"   ↳ {t['reply'][:70]}")
+    lines.append("\n─" * 28)
+    lines.append("📱 История в мини-апп: /app")
     return "\n".join(lines).strip()
 
 
@@ -276,7 +329,17 @@ def admin_approve(tg_id):
         return False, f"лимит юзеров исчерпан ({maxu})"
     user_set_status(tg_id, "approved")
     drop_user_auth(tg_id)
-    notify_user(tg_id, "Доступ одобрен! Открой мини-апп заново (/start).")
+    name = rec.get("name") or rec.get("username") or str(tg_id)
+    notify_user(tg_id,
+        "🎉 ДОСТУП ОДОБРЕН!\n"
+        "─" * 28 + "\n"
+        f"Добро пожаловать, {name}!\n\n"
+        "Теперь вам доступны:\n"
+        "📅 Расписание и потоки\n"
+        "🎯 Авто-запись на потоки\n"
+        "📊 Планировщик\n\n"
+        "▶️ Открыть панель: /app"
+    )
     return True, "одобрен"
 
 
@@ -285,7 +348,14 @@ def admin_block(tg_id):
         return False, "нет такого юзера"
     user_set_status(tg_id, "blocked")
     drop_user_auth(tg_id)
-    notify_user(tg_id, "Доступ заблокирован.")
+    notify_user(tg_id,
+        "🚫 ДОСТУП ЗАБЛОКИРОВАН\n"
+        "─" * 28 + "\n"
+        "Ваш доступ к боту был ограничен\n"
+        "администратором.\n\n"
+        "Если считаете это ошибкой —\n"
+        "обратитесь через /support"
+    )
     return True, "заблокирован"
 
 
@@ -349,34 +419,51 @@ def users_text(only_pending=False):
     if only_pending:
         us = [u for u in us if u["status"] == "pending"]
     if not us:
-        return "Список пуст."
-    lines = [f"Пользователи ({len(us)}):"]
+        return "📋 Список пуст."
+    title = "⏳ ЗАЯВКИ НА ДОСТУП" if only_pending else "👥 ПОЛЬЗОВАТЕЛИ"
+    lines = [f"{title} — {len(us)} чел.\n" + "─" * 28]
     for u in us:
-        who = u.get("name") or u.get("username") or u["tg_id"]
-        st_mark = "●" if u["status"] == "approved" else ("⏳" if u["status"] == "pending" else "✕")
-        lines.append(f"{st_mark} {u['status']} · {who} · ID {u['tg_id']}")
+        who = u.get("name") or u.get("username") or str(u["tg_id"])
+        uname = f" @{u['username']}" if u.get("username") else ""
+        if u["status"] == "approved":
+            icon = "✅"
+        elif u["status"] == "pending":
+            icon = "⏳"
+        else:
+            icon = "🚫"
+        lines.append(f"{icon} {who}{uname}\n   ID: {u['tg_id']} · {u['status']}")
+    lines.append("─" * 28)
+    if only_pending:
+        lines.append("/approve <id> — одобрить\n/add @username — вайтлист")
     return "\n".join(lines)
 
 
 def status_text():
     up = time.time() - STATE["start_time"]
+    approved = count_approved()
+    max_u = setting_get("max_users", MAX_USERS_DEFAULT)
     lines = [
-        "СТАТУС СИСТЕМЫ",
-        f"• Аптайм: {fmt_dur(up)} | проверок: {STATE['checks']}",
-        f"• Пользователи: {count_approved()} / {setting_get('max_users', MAX_USERS_DEFAULT)}",
-        f"• Ошибки: {STATE['errors_total']} (подряд: {STATE['consec_errors']})",
-        "",
-        "СЛЕЖКИ И ЦЕПОЧКИ:",
+        "📊 СТАТУС СИСТЕМЫ",
+        "─" * 28,
+        f"⏱ Аптайм:      {fmt_dur(up)}",
+        f"🔄 Проверок:    {STATE['checks']}",
+        f"👥 Юзеры:       {approved} / {max_u} одобрено",
+        f"⚠️ Ошибки:      {STATE['errors_total']} всего, {STATE['consec_errors']} подряд",
     ]
-    for t in load_targets(config.OWNER_ID or 0):
-        mark = "●" if t.get("enabled") else "○"
-        mode = "авто" if t.get("auto_register") else "уведомл"
-        chain_len = len(t.get("chain") or [])
-        chain_info = f" (цепочка: {chain_len + 1})" if chain_len else ""
-        st = STATE["target_status"].get(stkey(config.OWNER_ID, t.get("id")), "—")
-        lines.append(f"{mark} {t.get('stream_code') or t.get('name')}{chain_info} [{mode}] — {st}")
+    targets = load_targets(config.OWNER_ID or 0)
+    if targets:
+        lines.append("\n🎯 МОИ СЛЕЖКИ:")
+        lines.append("─" * 28)
+        for t in targets:
+            mark = "🟢" if t.get("enabled") else "⏸"
+            mode = "авто" if t.get("auto_register") else "уведомл"
+            chain_len = len(t.get("chain") or [])
+            chain_info = f" (цеп. {chain_len + 1})" if chain_len else ""
+            st = STATE["target_status"].get(stkey(config.OWNER_ID, t.get("id")), "—")
+            name = t.get('stream_code') or t.get('name') or '—'
+            lines.append(f"{mark} {name}{chain_info} [{mode}]\n   └ {st}")
     if STATE["last_error"]:
-        lines.append(f"\nПосл. ошибка: {STATE['last_error']}")
+        lines.append(f"\n🔴 Посл. ошибка:\n{STATE['last_error']}")
     return "\n".join(lines)
 
 
@@ -384,33 +471,64 @@ def stats_text():
     up = time.time() - STATE["start_time"]
     rate = STATE["checks"] / (up / 60) if up > 0 else 0
     return "\n".join([
-        "АНАЛИТИКА",
-        f"• Проверок: {STATE['checks']} (темп: {rate:.1f}/мин)",
-        f"• Пользователи: всего {len(users_list())}, одобрено {count_approved()}",
-        f"• Ошибок: {STATE['errors_total']} (подряд: {STATE['consec_errors']})",
-        f"• Аптайм: {fmt_dur(up)}",
+        "📈 АНАЛИТИКА",
+        "─" * 28,
+        f"🔄 Проверок:    {STATE['checks']} (темп: {rate:.1f}/мин)",
+        f"👥 Пользователей: {len(users_list())} всего, {count_approved()} одобрено",
+        f"⚠️ Ошибок:      {STATE['errors_total']} (подряд: {STATE['consec_errors']})",
+        f"⏱ Аптайм:      {fmt_dur(up)}",
     ])
 
 
 def user_status_text(tg_id, status):
-    """Короткий статус для обычного юзера (без сети)."""
-    if status != "approved":
-        return {
-            "pending": "Заявка на рассмотрении — ожидайте одобрения доступа.",
-            "blocked": "Доступ заблокирован.",
-            "none": "Нет доступа. Откройте /app и отправьте заявку на вход.",
-        }.get(status, "—")
+    """Красивый статус для обычного юзера."""
+    if status == "pending":
+        return (
+            "⏳ СТАТУС ЗАЯВКИ\n"
+            "─" * 28 + "\n"
+            "Ваша заявка отправлена и ожидает\n"
+            "одобрения администратора.\n\n"
+            "Как только доступ будет одобрен —\n"
+            "придёт уведомление.\n\n"
+            "📌 Проверить статус: /status"
+        )
+    if status == "blocked":
+        return (
+            "🚫 ДОСТУП ЗАБЛОКИРОВАН\n"
+            "─" * 28 + "\n"
+            "Обратитесь к администратору\n"
+            "через службу поддержки: /support"
+        )
+    if status == "none":
+        return (
+            "🔐 НЕТ ДОСТУПА\n"
+            "─" * 28 + "\n"
+            "Для регистрации выберите способ:\n\n"
+            "📱 Через мини-приложение: /app\n"
+            "💬 Через бота: /login\n\n"
+            "Потребуется логин и пароль от\n"
+            "du.narxoz.kz"
+        )
+    # approved
     ts = load_targets(tg_id)
     if not ts:
-        return "Доступ активен. Активных слежек нет — добавьте нужные потоки в /app (вкладка «Предметы»)."
-    lines = ["Ваши активные слежки и цепочки:"]
+        return (
+            "✅ ДОСТУП АКТИВЕН\n"
+            "─" * 28 + "\n"
+            "Активных слежек пока нет.\n\n"
+            "Добавьте потоки через /app\n"
+            "(вкладка «Предметы»)"
+        )
+    lines = ["✅ ДОСТУП АКТИВЕН\n" + "─" * 28 + "\n🎯 Ваши слежки:"]
     for t in ts:
-        mark = "●" if t.get("enabled") else "○"
+        mark = "🟢" if t.get("enabled") else "⏸"
         mode = "авто" if t.get("auto_register") else "уведомл"
         chain_len = len(t.get("chain") or [])
-        chain_info = f" (цепочка из {chain_len + 1})" if chain_len else ""
+        chain_info = f" (цеп. {chain_len + 1})" if chain_len else ""
         st = STATE["target_status"].get(stkey(tg_id, t.get("id")), "—")
-        lines.append(f"{mark} {t.get('stream_code') or t.get('name')}{chain_info} [{mode}] — {st}")
+        name = t.get('stream_code') or t.get('name') or '—'
+        lines.append(f"{mark} {name}{chain_info} [{mode}]\n   └ {st}")
+    lines.append("\n📌 Управление: /app → Цели")
     return "\n".join(lines)
 
 

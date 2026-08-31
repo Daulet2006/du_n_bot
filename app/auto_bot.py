@@ -68,7 +68,15 @@ def metrics_hourly():
             log.info("HOURLY cpu=%s%% mem=%s%% load=%s rps60=%.2f",
                      m["cpu_percent"], m["mem_percent"], m["load"], request_stats()["rps60"])
             if (m["cpu_percent"] or 0) > 85 or (m["mem_percent"] or 0) > 85:
-                notify(f"⚠️ Нагрузка: CPU {m['cpu_percent']}%, RAM {m['mem_percent']}%.")
+                notify(
+                    "⚠️ ВЫСОКАЯ НАГРУЗКА\n"
+                    "─" * 28 + "\n"
+                    f"🧠 CPU: {m['cpu_percent']}%\n"
+                    f"💾 RAM: {m['mem_percent']}%\n"
+                    f"⚙️ Load: {m['load']}\n"
+                    "─" * 28 + "\n"
+                    "RPS(60s): " + f"{request_stats()['rps60']:.2f}"
+                )
         except Exception as e:
             log.warning("metrics_hourly: %s", e)
 
@@ -131,7 +139,22 @@ def main():
     threading.Thread(target=reminders_loop, daemon=True).start()
     threading.Thread(target=backup_daily, daemon=True).start()
 
-    notify("🤖 Бот запущен (мультиюзер).\nВладелец: /app /status /users /broadcast /setmax /help")
+    import platform
+    from db import count_approved
+    approved_now = count_approved()
+    users_total = len(users_list())
+    notify(
+        "🤖 БОТ ЗАПУЩЕН\n"
+        "═" * 30 + "\n"
+        f"🌐 Порт:      {HTTP_PORT}\n"
+        f"🔗 Мини-апп: {'OK' if WEBAPP_URL else '— не настроен'}\n"
+        f"🔐 Шифрование: {'ON' if _fernet else 'OFF'}\n"
+        f"👥 Юзеры:    {approved_now} / {users_total} одобрено\n"
+        "═" * 30 + "\n"
+        "📥 Команды админа:\n"
+        "/app · /status · /users · /pending\n"
+        "/tickets · /broadcast · /setmax · /help"
+    )
 
     while True:
         STATE["checks"] += 1
@@ -169,8 +192,16 @@ def main():
                         AUTH_FAIL[uid] = (time.time() + 900, True)
                         drop_user_auth(uid)
                         if first:
-                            notify_user(uid, "⚠️ Не смог войти в Narxoz (логин/пароль устарел?). "
-                                             "Обнови данные: /app → «Вход». Пауза 15 мин.")
+                            notify_user(uid,
+                                "⚠️ ОШИБКА АУТЕНТИФИКАЦИИ\n"
+                                "─" * 28 + "\n"
+                                "Не удалось войти в Narxoz.\n"
+                                "Логин или пароль du.narxoz.kz\n"
+                                "устарел или изменился.\n\n"
+                                "🔄 Обновите данные: /app\n"
+                                "(вкладка «Профиль»)\n"
+                                "⏸ Пауза 15 мин."
+                            )
                         log.warning("[user %s] auth fail %s -> кулдаун 15м", uid, e.status)
                     else:
                         log.warning("[user %s] сервер: %s", uid, str(e)[:120])
@@ -201,6 +232,18 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         log.info("Остановлено (Ctrl+C).")
+        try:
+            notify(
+                "🛑 БОТ ОСТАНОВЛЕН\n"
+                "─" * 28 + "\n"
+                "Бот выключен вручную (Ctrl+C)."
+            )
+        except Exception:
+            pass
     except Exception as e:
         log.exception("Критическая ошибка: %s", e)
-        notify(f"❗️Бот упал: {e}")
+        notify(
+            "🚨 КРИТИЧЕСКАЯ ОШИБКА\n"
+            "─" * 28 + "\n"
+            f"{type(e).__name__}: {str(e)[:200]}"
+        )
