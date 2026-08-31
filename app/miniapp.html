@@ -573,8 +573,22 @@ function renderSupportModal(){
   }
 
   if(tickets && tickets.length){
-    html += `<div style="font-weight:800;font-size:14px;margin:16px 0 8px;display:flex;align-items:center;gap:6px">${ic('clock','ic-sm')} История ваших обращений (${tickets.length})</div><div style="display:flex;flex-direction:column;gap:10px">`;
-    html += tickets.map(t => {
+    const now = Date.now() / 1000;
+    const WEEK_SEC = 7 * 86400;
+    const activeTickets = [];
+    const archivedTickets = [];
+
+    tickets.forEach(t => {
+      const isDone = (t.status === 'replied' || t.status === 'closed');
+      const timePoint = t.replied_at || t.updated_at || t.created_at || 0;
+      if(isDone && (now - timePoint > WEEK_SEC)){
+        archivedTickets.push(t);
+      } else {
+        activeTickets.push(t);
+      }
+    });
+
+    const renderTicket = t => {
       const dt = t.created_at ? new Date(t.created_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
       const rdt = t.replied_at ? new Date(t.replied_at * 1000).toLocaleString('ru', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
       const isReplied = t.status === 'replied' && t.reply;
@@ -602,7 +616,25 @@ function renderSupportModal(){
           ` : ''}
         </div>
       `;
-    }).join('') + `</div>`;
+    };
+
+    if(activeTickets.length){
+      html += `<div style="font-weight:800;font-size:14px;margin:16px 0 8px;display:flex;align-items:center;gap:6px">${ic('clock','ic-sm')} Ваши обращения (${activeTickets.length})</div>`;
+      html += `<div style="display:flex;flex-direction:column;gap:10px">${activeTickets.map(renderTicket).join('')}</div>`;
+    }
+
+    if(archivedTickets.length){
+      html += `
+        <details style="margin-top:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px 12px">
+          <summary style="cursor:pointer;font-weight:750;font-size:13px;color:var(--text-2);user-select:none;display:flex;align-items:center;gap:6px">
+            ${ic('book','ic-sm')} Архив обращений (старше 1 нед: ${archivedTickets.length})
+          </summary>
+          <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+            ${archivedTickets.map(renderTicket).join('')}
+          </div>
+        </details>
+      `;
+    }
   }
 
   box.innerHTML = html;
@@ -1799,7 +1831,7 @@ function showGuide(){
 // ============================================================
 // 7. АДМИН ПАНЕЛЬ (ADMIN)
 // ============================================================
-let ADMIN_DATA=null, ADMIN_SUB='monitor', ADMIN_TICKET_FILTER='all';
+let ADMIN_DATA=null, ADMIN_SUB='monitor', ADMIN_TICKET_FILTER='active';
 const PER=5, PAGE={users:0,recent:0};
 
 async function loadAdmin(){
@@ -1839,9 +1871,22 @@ function renderAdmin(){
     refreshMetrics();
   } else if(ADMIN_SUB==='support'){
     const all = d.tickets || [];
+    const now = Date.now() / 1000;
+    const WEEK_SEC = 7 * 86400;
+
+    const isOpen = t => t.status === 'open';
+    const isRecentReplied = t => (t.status === 'replied' || t.status === 'closed') && (now - (t.replied_at || t.updated_at || t.created_at || 0) <= WEEK_SEC);
+    const isArchive = t => (t.status === 'replied' || t.status === 'closed') && (now - (t.replied_at || t.updated_at || t.created_at || 0) > WEEK_SEC);
+
+    const openCount = all.filter(isOpen).length;
+    const repliedCount = all.filter(isRecentReplied).length;
+    const archiveCount = all.filter(isArchive).length;
+
     let list = all;
-    if(ADMIN_TICKET_FILTER === 'open') list = all.filter(x => x.status === 'open');
-    else if(ADMIN_TICKET_FILTER === 'replied') list = all.filter(x => x.status === 'replied');
+    if(ADMIN_TICKET_FILTER === 'open') list = all.filter(isOpen);
+    else if(ADMIN_TICKET_FILTER === 'replied') list = all.filter(isRecentReplied);
+    else if(ADMIN_TICKET_FILTER === 'archive') list = all.filter(isArchive);
+    else if(ADMIN_TICKET_FILTER === 'active') list = all.filter(t => isOpen(t) || isRecentReplied(t));
     
     sb.innerHTML = `
       <div class="card" style="margin-bottom:12px">
@@ -1850,9 +1895,11 @@ function renderAdmin(){
           <button class="act ghost btn-sm" onclick="loadAdmin()">${ic('refresh')} Обновить</button>
         </div>
         <div class="acts" style="margin-top:10px">
+          <button class="act ${ADMIN_TICKET_FILTER==='active'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('active')">Актуальные (${openCount + repliedCount})</button>
+          <button class="act ${ADMIN_TICKET_FILTER==='open'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('open')">Ожидают (${openCount})</button>
+          <button class="act ${ADMIN_TICKET_FILTER==='replied'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('replied')">Отвеченные (${repliedCount})</button>
+          <button class="act ${ADMIN_TICKET_FILTER==='archive'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('archive')">Архив >1 нед. (${archiveCount})</button>
           <button class="act ${ADMIN_TICKET_FILTER==='all'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('all')">Все (${all.length})</button>
-          <button class="act ${ADMIN_TICKET_FILTER==='open'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('open')">Ожидают ответа (${d.open_count || 0})</button>
-          <button class="act ${ADMIN_TICKET_FILTER==='replied'?'primary':'ghost'} btn-sm" onclick="setAdminTicketFilter('replied')">Отвеченные (${all.filter(x=>x.status==='replied').length})</button>
         </div>
       </div>
       ` + (list.length ? list.map(t => {
