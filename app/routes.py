@@ -12,14 +12,15 @@ import config
 from config import (BASE_DIR, HTTP_PORT, MAX_USERS_DEFAULT, NOTIFIED, NOTIFIED_CONF,
                     STATE, enc, fmt_dur, log, stkey)
 from db import (backup, count_approved, delete_target, load_targets, set_target_field,
-                setting_get, setting_set, upsert_target, user_delete, user_get,
-                user_upsert_request, users_list)
+                setting_get, setting_set, ticket_close, ticket_count, ticket_create,
+                ticket_get, ticket_open_count, ticket_reply, tickets_all, tickets_user,
+                upsert_target, user_delete, user_get, user_upsert_request, users_list)
 from narxoz import (ApiError, Auth, all_subjects, cache_clear, drop_user_auth,
                     fetch_streams, get_auth_for, grab_stream, schedule_slots, unselect)
 from notify import (admin_approve, admin_block, admin_preapprove, broadcast,
-                    tg_send_document,
-                    maybe_auto_approve, notify_new_request, notify_user,
-                    preapproved_list, preapproved_remove)
+                    maybe_auto_approve, notify_new_request, notify_new_ticket,
+                    notify_ticket_reply, notify_user, preapproved_list,
+                    preapproved_remove, tg_send_document)
 from metrics import record_request, request_stats, server_metrics
 from services import (FEATURES, _slot_minutes, _throttle_hit, api_my, api_plan,
                       api_streams, conflict_names, feats_get, feats_set, nns_enabled,
@@ -99,6 +100,21 @@ class Handler(BaseHTTPRequestHandler):
                     out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
                     out["approved"] = count_approved()
                 return self._send(200, out)
+            if u.path == "/api/support/tickets":
+                is_app = bool(ctx["admin"] or (ctx["status"] == "approved"))
+                cnt = ticket_count(ctx["tg_id"])
+                res = {
+                    "tickets": tickets_user(ctx["tg_id"]),
+                    "attempts": cnt,
+                    "max_attempts": None if is_app else 3,
+                    "can_send": bool(is_app or cnt < 3),
+                    "status": ctx["status"],
+                }
+                if ctx["admin"]:
+                    adm_st = q.get("status", [None])[0]
+                    res["all_tickets"] = tickets_all(status=adm_st)
+                    res["open_count"] = ticket_open_count()
+                return self._send(200, res)
             if u.path == "/api/admin/users":
                 if not ctx["admin"]:
                     return self._send(403, {"error": "forbidden"})
@@ -190,6 +206,26 @@ class Handler(BaseHTTPRequestHandler):
                 notify_new_request(tg_id, name, uname)
                 return self._send(200, {"ok": True, "status": "pending"})
 
+            if u.path == "/api/support/create":
+                text = (body.get("text") or "").strip()
+                if not text:
+                    return self._send(400, {"error": "need_text"})
+                is_app = bool(ctx["admin"] or (ctx["status"] == "approved"))
+                cnt = ticket_count(tg_id)
+                if not is_app and cnt >= 3:
+                    return self._send(429, {"error": "limit_exceeded", "attempts": cnt, "max_attempts": 3})
+                name = ctx["user"].get("first_name") or ctx["user"].get("username")
+                uname = ctx["user"].get("username")
+                tid = ticket_create(tg_id, text, user_name=name, user_username=uname)
+                notify_new_ticket(tid, tg_id, name, uname, text, attempts_count=cnt + 1, is_approved=is_app)
+                return self._send(200, {
+                    "ok": True,
+                    "ticket_id": tid,
+                    "attempts": cnt + 1,
+                    "max_attempts": None if is_app else 3,
+                    "can_send": bool(is_app or (cnt + 1 < 3))
+                })
+
             # ---- admin ----
             if u.path.startswith("/api/admin/"):
                 if not ctx["admin"]:
@@ -215,6 +251,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": ok, "message": m})
                 if u.path == "/api/admin/preapprove_remove":
                     preapproved_remove((body.get("username", "")).lstrip("@").strip().lower())
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/admin/support/reply":
+                    tid = body.get("ticket_id")
+                    reply_text = (body.get("reply") or "").strip()
+                    if not tid or not reply_text:
+                        return self._send(400, {"error": "need_params"})
+                    t_rec = ticket_get(tid)
+                    if not t_rec:
+                        return self._send(404, {"error": "ticket_not_found"})
+                    ticket_reply(tid, reply_text)
+                    notify_ticket_reply(tid, t_rec["tg_id"], reply_text)
+                    return self._send(200, {"ok": True})
+                if u.path == "/api/admin/support/close":
+                    tid = body.get("ticket_id")
+                    if not tid:
+                        return self._send(400, {"error": "need_params"})
+                    ticket_close(tid)
                     return self._send(200, {"ok": True})
                 if u.path == "/api/admin/backup":
                     path = backup()

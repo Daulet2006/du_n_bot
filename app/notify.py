@@ -13,7 +13,9 @@ import uuid
 import config
 from config import (MAX_USERS_DEFAULT, STATE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
                     WEBAPP_URL, fmt_dur, log, stkey)
-from db import (count_approved, load_targets, setting_get, setting_set, user_get,
+from db import (count_approved, load_targets, setting_get, setting_set, ticket_close,
+                ticket_count, ticket_create, ticket_get, ticket_open_count,
+                ticket_reply, tickets_all, tickets_user, user_get,
                 user_set_status, users_approved_ids, users_list)
 from narxoz import _request, drop_user_auth
 from metrics import metrics_text
@@ -123,11 +125,14 @@ def set_bot_commands():
     common = [
         {"command": "app", "description": "Открыть панель: расписание, потоки, планировщик"},
         {"command": "status", "description": "Мой статус и слежки"},
+        {"command": "support", "description": "Служба поддержки / вопрос админу"},
         {"command": "help", "description": "Помощь"},
     ]
     tg_post("setMyCommands", {"commands": common})
     if config.OWNER_ID:
         owner = common + [
+            {"command": "tickets", "description": "Обращения в поддержку"},
+            {"command": "reply", "description": "Ответить на обращение: /reply <id> <текст>"},
             {"command": "users", "description": "Список пользователей"},
             {"command": "pending", "description": "Заявки на доступ"},
             {"command": "add", "description": "Одобрить по @username заранее"},
@@ -191,6 +196,73 @@ def notify_new_request(tg_id, name, username):
                  json_body=payload)
     except Exception as e:
         log.warning("notify_new_request: %s", e)
+
+
+def notify_new_ticket(ticket_id, tg_id, name, username, text, attempts_count=1, is_approved=False):
+    if not config.OWNER_ID or not TELEGRAM_BOT_TOKEN:
+        return
+    st_info = "● Одобрен" if is_approved else f"⏳ Не одобрен (попытка {attempts_count}/3)"
+    payload = {
+        "chat_id": str(config.OWNER_ID),
+        "text": f"💬 Новое обращение в поддержку (#{ticket_id}):\n"
+                f"• От: {name or '—'} (@{username or '—'}) [ID: {tg_id}]\n"
+                f"• Статус: {st_info}\n"
+                f"• Текст:\n{text}\n\n"
+                f"Для ответа отправьте:\n/reply {ticket_id} <текст ответа>",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": f"💬 Ответить #{ticket_id}", "callback_data": f"tk:{ticket_id}"},
+            {"text": "Одобрить доступ", "callback_data": f"ap:{tg_id}"}]]},
+    }
+    try:
+        _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                 json_body=payload)
+    except Exception as e:
+        log.warning("notify_new_ticket: %s", e)
+
+
+def notify_ticket_reply(ticket_id, tg_id, reply_text):
+    if not TELEGRAM_BOT_TOKEN or not tg_id:
+        return
+    msg = f"💬 Ответ поддержки на обращение #{ticket_id}:\n\n{reply_text}\n\n" \
+          f"Вы также можете просмотреть историю в мини-аппе (/app)."
+    notify_user(tg_id, msg, dedup=False)
+
+
+def tickets_admin_text(status=None):
+    ts = tickets_all(status=status, limit=15)
+    if not ts:
+        return "Обращений в поддержку пока нет." if not status else f"Обращений со статусом '{status}' нет."
+    open_cnt = ticket_open_count()
+    lines = [f"Обращения в поддержку (всего {len(ts)}, ожидают ответа: {open_cnt}):\n"]
+    for t in ts:
+        st_mark = "⏳" if t["status"] == "open" else ("✅" if t["status"] == "replied" else "✕")
+        uname = f"@{t['user_username']}" if t.get("user_username") else (t.get("user_name") or str(t["tg_id"]))
+        lines.append(f"{st_mark} #{t['id']} · {uname} [ID: {t['tg_id']}]:\n«{t['text'][:80]}»")
+        if t.get("reply"):
+            lines.append(f"  ↳ Ответ: «{t['reply'][:80]}»")
+        lines.append("")
+    lines.append("Для ответа отправьте: /reply <id> <текст>")
+    return "\n".join(lines).strip()
+
+
+def user_support_text(tg_id, is_approved, count):
+    ts = tickets_user(tg_id, limit=5)
+    lines = ["💬 СЛУЖБА ПОДДЕРЖКИ\n"]
+    if is_approved:
+        lines.append("Статус доступа: активен (обращения без ограничений).")
+    else:
+        rem = max(0, 3 - count)
+        lines.append(f"Использовано обращений: {count}/3 (осталось: {rem}).")
+    lines.append("\nЧтобы отправить вопрос или сообщить о проблеме:\n/support <ваш текст>\n")
+    if ts:
+        lines.append("Ваши последние обращения:")
+        for t in ts:
+            st = "⏳ На рассмотрении" if t["status"] == "open" else ("✅ Ответ получен" if t["status"] == "replied" else "✕ Закрыто")
+            lines.append(f"• #{t['id']} [{st}]: {t['text'][:60]}")
+            if t.get("reply"):
+                lines.append(f"  ↳ Ответ админа: {t['reply']}")
+    lines.append("\nВы также можете открыть поддержку в панели /app.")
+    return "\n".join(lines).strip()
 
 
 # --- admin actions (общие для команд/кнопок/мини-аппа) ---
@@ -365,18 +437,53 @@ def _handle_update(upd):
     if cq:
         frm = str((cq.get("from") or {}).get("id"))
         d = cq.get("data", "")
-        if is_owner(frm) and (d.startswith("ap:") or d.startswith("bl:")):
-            tid = d.split(":", 1)[1]
-            ok, msg = admin_approve(tid) if d.startswith("ap:") else admin_block(tid)
-            tg_answer_callback(cq.get("id"), msg)
-            notify(f"{'✅' if ok else '⚠️'} {tid}: {msg}")
+        if is_owner(frm):
+            if d.startswith("ap:") or d.startswith("bl:"):
+                tid = d.split(":", 1)[1]
+                ok, msg = admin_approve(tid) if d.startswith("ap:") else admin_block(tid)
+                tg_answer_callback(cq.get("id"), msg)
+                notify(f"{'✅' if ok else '⚠️'} {tid}: {msg}")
+                return
+            elif d.startswith("tk:"):
+                tid = d.split(":", 1)[1]
+                STATE["admin_reply_ticket"] = tid
+                tg_answer_callback(cq.get("id"), f"Ответ на #{tid}")
+                t_rec = ticket_get(tid)
+                q_text = f"\nВопрос: «{t_rec['text']}»" if t_rec else ""
+                notify(f"✍️ Напишите ответ на обращение #{tid}:{q_text}\n\n"
+                       f"Отправьте команду:\n/reply {tid} <текст>\n"
+                       f"или просто напишите текст ответа следующим сообщением.")
+                return
+            elif d.startswith("cls:"):
+                tid = d.split(":", 1)[1]
+                ticket_close(tid)
+                tg_answer_callback(cq.get("id"), f"#{tid} закрыт")
+                notify(f"Обращение #{tid} закрыто.")
+                return
         else:
             tg_answer_callback(cq.get("id"), "нет прав")
         return
 
     msg = upd.get("message") or upd.get("edited_message") or {}
     sender = str((msg.get("from") or {}).get("id") or (msg.get("chat") or {}).get("id"))
+    sender_name = (msg.get("from") or {}).get("first_name") or ""
+    sender_user = (msg.get("from") or {}).get("username") or ""
     text = (msg.get("text") or "").strip()
+    if not text:
+        return
+
+    # Быстрый ответ владельца на тикет (если нажал кнопку [Ответить])
+    if is_owner(sender) and STATE.get("admin_reply_ticket") and not text.startswith("/"):
+        tid = STATE.pop("admin_reply_ticket")
+        t_rec = ticket_get(tid)
+        if t_rec:
+            ticket_reply(tid, text)
+            notify_ticket_reply(tid, t_rec["tg_id"], text)
+            notify(f"✅ Ответ на обращение #{tid} отправлен пользователю {t_rec.get('user_name') or t_rec.get('tg_id')}.")
+        else:
+            notify(f"⚠️ Обращение #{tid} не найдено.")
+        return
+
     if not text.startswith("/"):
         return
     cmd = text.split()[0].lstrip("/").split("@")[0].lower()
@@ -386,9 +493,32 @@ def _handle_update(upd):
         if cmd == "start":
             notify_user(sender, "Narxoz Stream Bot\n"
                                 "Откройте панель управления кнопкой ниже.\n"
-                                "Команды: /app, /status, /help")
+                                "Команды: /app, /status, /support, /help")
         send_app_button(sender)
         return
+
+    if cmd in ("support", "ticket", "helpdesk"):
+        rec = user_get(sender)
+        is_app = bool(is_owner(sender) or (rec and rec["status"] == "approved"))
+        cnt = ticket_count(sender)
+        if not arg:
+            if is_owner(sender):
+                notify(tickets_admin_text())
+            else:
+                notify_user(sender, user_support_text(sender, is_app, cnt))
+            return
+        # Создание тикета
+        if not is_app and cnt >= 3:
+            notify_user(sender, "⚠️ Вы исчерпали лимит обращений в поддержку (3 из 3).\n"
+                                "Ожидайте ответа администратора или одобрения заявки.")
+            return
+        tid = ticket_create(sender, arg, user_name=sender_name, user_username=sender_user)
+        notify_new_ticket(tid, sender, sender_name, sender_user, arg, attempts_count=cnt + 1, is_approved=is_app)
+        rem = f"Осталось обращений: {3 - cnt - 1} из 3." if not is_app else "Доступ: активен (без ограничений)."
+        notify_user(sender, f"✅ Ваше обращение #{tid} отправлено администратору!\n{rem}\n"
+                            f"Когда администратор ответит, вы получите уведомление здесь и в мини-аппе.")
+        return
+
     if not is_owner(sender):
         rec = user_get(sender)
         status = rec["status"] if rec else "none"
@@ -402,8 +532,9 @@ def _handle_update(upd):
                 "Бот запишет на лучший свободный поток и автоматически переведет на более приоритетный при освобождении.\n"
                 "• Расписание — интерактивный календарь и список занятий с аудиториями и преподавателями.\n"
                 "• Планировщик — автоматический расчет расписания под работу или учёбу без окон.\n"
-                "• Цели — управление активными слежками и цепочками (авто-запись / уведомления).\n\n"
-                "Команды: /app, /status, /help\n"
+                "• Цели — управление активными слежками и цепочками (авто-запись / уведомления).\n"
+                "• Поддержка — отправьте /support <вопрос> для связи с администратором.\n\n"
+                "Команды: /app, /status, /support, /help\n"
                 + ("Доступ: активен" if status == "approved"
                    else "Доступ: требуется вход через /app (логин и пароль Narxoz)."))
         else:
@@ -419,6 +550,23 @@ def _handle_update(upd):
         notify(metrics_text())
     elif cmd in ("users", "pending"):
         notify(users_text(only_pending=(cmd == "pending")))
+    elif cmd in ("tickets", "tickets_open"):
+        notify(tickets_admin_text(status="open" if cmd == "tickets_open" else None))
+    elif cmd == "reply":
+        parts = arg.split(" ", 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            notify("Использование: /reply <id_обращения> <текст ответа>\nНапример: /reply 1 Здравствуйте! Доступ открыт.")
+        else:
+            tid = int(parts[0])
+            reply_text = parts[1].strip()
+            t_rec = ticket_get(tid)
+            if not t_rec:
+                notify(f"⚠️ Обращение #{tid} не найдено.")
+            else:
+                ticket_reply(tid, reply_text)
+                notify_ticket_reply(tid, t_rec["tg_id"], reply_text)
+                notify(f"✅ Ответ на обращение #{tid} отправлен пользователю {t_rec.get('user_name') or t_rec.get('tg_id')}.")
+                STATE.pop("admin_reply_ticket", None)
     elif cmd == "broadcast":
         notify(f"Отправлено {broadcast(arg)} пользователям." if arg else "Использование: /broadcast <текст>")
     elif cmd == "setmax":
@@ -442,6 +590,7 @@ def _handle_update(upd):
     elif cmd == "help":
         notify("Команды владельца:\n/app — панель управления\n/status — статус системы и слежек\n"
                "/stats — статистика проверок\n/metrics — метрики сервера и запросов\n"
+               "/tickets — обращения в поддержку\n/reply <id> <текст> — ответить пользователю\n"
                "/users — список пользователей\n/pending — заявки на доступ\n"
                "/add @username — вайтлист по нику\n/approve <id> — одобрить заявку\n"
                "/block <id> — заблокировать\n/broadcast <текст> — рассылка\n/setmax <N> — лимит юзеров")

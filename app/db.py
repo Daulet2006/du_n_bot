@@ -25,6 +25,22 @@ MIGRATIONS = [
     );
     CREATE INDEX IF NOT EXISTS idx_targets_tg ON targets(tg_id);
     """,
+    # v2 — служба поддержки (тикеты)
+    """
+    CREATE TABLE IF NOT EXISTS support_tickets(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tg_id INTEGER NOT NULL,
+        user_name TEXT,
+        user_username TEXT,
+        text TEXT NOT NULL,
+        reply TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL,
+        replied_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_tickets_tg ON support_tickets(tg_id);
+    CREATE INDEX IF NOT EXISTS idx_tickets_status ON support_tickets(status);
+    """,
 ]
 
 
@@ -257,3 +273,120 @@ def cred_get(tg_id, service):
 
 def cred_set(tg_id, service, value):
     setting_set(f"cred:{tg_id}:{service}", enc(value) if value else "")
+
+
+# ============================================================
+# СЛУЖБА ПОДДЕРЖКИ (SUPPORT TICKETS)
+# ============================================================
+
+def ticket_create(tg_id, text, user_name=None, user_username=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            cur = conn.execute(
+                "INSERT INTO support_tickets(tg_id, user_name, user_username, text, status, created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (int(tg_id), user_name or "", (user_username or "").lstrip("@"), text.strip(),
+                 "open", int(time.time()))
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+
+def ticket_get(ticket_id):
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT * FROM support_tickets WHERE id=?", (int(ticket_id),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def ticket_count(tg_id):
+    """Общее количество тикетов, созданных данным пользователем."""
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT COUNT(*) c FROM support_tickets WHERE tg_id=?",
+                               (int(tg_id),)).fetchone()
+            return row["c"] if row else 0
+        finally:
+            conn.close()
+
+
+def tickets_user(tg_id, limit=50):
+    """Список тикетов пользователя, от новых к старым."""
+    with _db_lock:
+        conn = _db()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM support_tickets WHERE tg_id=? ORDER BY id DESC LIMIT ?",
+                (int(tg_id), limit)
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def tickets_all(status=None, limit=100):
+    """Список тикетов для администратора."""
+    with _db_lock:
+        conn = _db()
+        try:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM support_tickets WHERE status=? ORDER BY id DESC LIMIT ?",
+                    (status, limit)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM support_tickets ORDER BY id DESC LIMIT ?",
+                    (limit,)
+                ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def ticket_reply(ticket_id, reply_text):
+    """Сохранить ответ администратора на тикет."""
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute(
+                "UPDATE support_tickets SET reply=?, status='replied', replied_at=? WHERE id=?",
+                (reply_text.strip(), int(time.time()), int(ticket_id))
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM support_tickets WHERE id=?", (int(ticket_id),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def ticket_close(ticket_id):
+    """Закрыть тикет."""
+    with _db_lock:
+        conn = _db()
+        try:
+            conn.execute("UPDATE support_tickets SET status='closed' WHERE id=?", (int(ticket_id),))
+            conn.commit()
+            row = conn.execute("SELECT * FROM support_tickets WHERE id=?", (int(ticket_id),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def ticket_open_count():
+    """Количество неотвеченных тикетов."""
+    with _db_lock:
+        conn = _db()
+        try:
+            row = conn.execute("SELECT COUNT(*) c FROM support_tickets WHERE status='open'").fetchone()
+            return row["c"] if row else 0
+        finally:
+            conn.close()
+
