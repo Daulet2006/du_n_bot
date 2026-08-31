@@ -554,6 +554,7 @@
       subjects: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
       calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
       target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+      compass: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
       user: '<svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
       shield: '<svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
       bolt: '<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
@@ -702,6 +703,7 @@
       ['home', 'home', 'Главная'],
       ['subjects', 'subjects', 'Предметы'],
       ['my', 'calendar', 'Расписание'],
+      ['plan', 'compass', 'Планировщик'],
       ['targets', 'target', 'Цели'],
       ['profile', 'user', 'Профиль']
     ];
@@ -876,6 +878,9 @@
             </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('my')">
               ${ic('calendar')} Полное расписание занятий
+            </button>
+            <button class="act ghost" style="justify-content:flex-start" onclick="go('plan')">
+              ${ic('compass')} Авто-подбор расписания (Планировщик)
             </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('targets')">
               ${ic('target')} Активные слежки за потоками
@@ -1329,7 +1334,153 @@
     }
 
     // ============================================================
-    // 4. ЦЕЛИ И СЛЕЖКИ (TARGETS)
+    // 4. ПЛАНИРОВЩИК РАСПИСАНИЯ (PLANNER)
+    // ============================================================
+    let PLAN_DATA = null;
+    let PLAN_PROFILE = 'study';
+    let PLAN_WHEN = 'any';
+    let PLAN_AVOID = [];
+    let PLAN_TEACHER = '';
+
+    function setPlanProfile(p) { PLAN_PROFILE = p; loadPlan(); }
+    function setPlanWhen(w) { PLAN_WHEN = w; loadPlan(); }
+    function toggleAvoidDay(d) {
+      if (PLAN_AVOID.includes(d)) PLAN_AVOID = PLAN_AVOID.filter(x => x !== d);
+      else PLAN_AVOID.push(d);
+      loadPlan();
+    }
+
+    async function loadPlan() {
+      const box = document.getElementById('view-plan');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="card">
+          <div class="subj-name" style="margin-bottom:8px">${ic('compass')} Параметры подбора</div>
+          
+          <div class="muted" style="font-weight:700;font-size:12px;text-transform:uppercase;margin-bottom:6px">Цель расписания:</div>
+          <div class="modes">
+            <button class="act ${PLAN_PROFILE === 'study' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanProfile('study')">🎓 Без окон</button>
+            <button class="act ${PLAN_PROFILE === 'work' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanProfile('work')">💼 Под работу</button>
+            <button class="act ${PLAN_PROFILE === 'free_day' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanProfile('free_day')">🏖 Свободный день</button>
+          </div>
+
+          <div class="muted" style="font-weight:700;font-size:12px;text-transform:uppercase;margin:12px 0 6px">Время занятий:</div>
+          <div class="modes">
+            <button class="act ${PLAN_WHEN === 'any' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanWhen('any')">Любое</button>
+            <button class="act ${PLAN_WHEN === 'morning' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanWhen('morning')">Утро (до 13:00)</button>
+            <button class="act ${PLAN_WHEN === 'afternoon' ? 'primary' : 'ghost'} btn-sm" onclick="setPlanWhen('afternoon')">Обед / Вечер</button>
+          </div>
+
+          <div class="muted" style="font-weight:700;font-size:12px;text-transform:uppercase;margin:12px 0 6px">Освободить дни:</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+            ${DAYS.slice(0, 6).map(([code, ru]) => `
+              <button class="act ${PLAN_AVOID.includes(code) ? 'primary' : 'ghost'} btn-sm" onclick="toggleAvoidDay('${code}')">
+                ${ru}
+              </button>
+            `).join('')}
+          </div>
+
+          <label class="f" style="margin-bottom:0">Предпочтительный преподаватель (необязательно)
+            <input id="plan-teacher" placeholder="Фамилия преподавателя…" value="${esc(PLAN_TEACHER)}" onchange="PLAN_TEACHER=this.value">
+          </label>
+
+          <button class="act primary" style="width:100%;margin-top:14px" onclick="calcPlan()">
+            ${ic('sparkle')} Рассчитать лучшие варианты
+          </button>
+        </div>
+
+        <div id="plan-results-box">
+          ${PLAN_DATA ? renderPlanResults() : ''}
+        </div>
+      `;
+    }
+
+    async function calcPlan() {
+      const resBox = document.getElementById('plan-results-box');
+      if (resBox) resBox.innerHTML = `<div class="empty"><span class="spin"></span> Ищу бесконфликтные комбинации…</div>`;
+      try {
+        const q = `profile=${PLAN_PROFILE}&when=${PLAN_WHEN}&avoid_days=${PLAN_AVOID.join(',')}&teacher=${encodeURIComponent(PLAN_TEACHER || '')}`;
+        const data = await api('/api/plan?' + q);
+        PLAN_DATA = data;
+        if (resBox) resBox.innerHTML = renderPlanResults();
+      } catch (e) {
+        if (resBox) resBox.innerHTML = `<div class="empty">${ic('info', 'ic-lg')}<br>Ошибка расчета: ${esc(e.message)}</div>`;
+      }
+    }
+
+    function renderPlanResults() {
+      if (!PLAN_DATA || !PLAN_DATA.options || !PLAN_DATA.options.length) {
+        return `<div class="empty">${ic('sparkle', 'ic-lg')}<br>Не найдено вариантов под указанные фильтры.<br>Попробуйте изменить параметры.</div>`;
+      }
+      const opts = PLAN_DATA.options;
+      return `
+        <div class="row" style="margin:20px 0 10px">
+          <div style="font-weight:800;font-size:16px">${ic('compass')} Найдено вариантов (${opts.length})</div>
+        </div>
+        ${opts.map((opt, idx) => `
+          <div class="card" style="margin-bottom:14px">
+            <div class="row">
+              <div>
+                <div class="subj-name">Вариант #${idx + 1}</div>
+                <div class="muted" style="margin-top:2px">
+                  Окон: <b>${opt.windows ?? 0}</b> · Свободных дней: <b>${opt.free_days ?? 0}</b> · Пар: <b>${(opt.streams || []).length}</b>
+                </div>
+              </div>
+              <span class="badge b-green">Оценка: ${Math.round(opt.score || 100)}</span>
+            </div>
+
+            <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+              ${(opt.streams || []).map(st => `
+                <div style="margin-bottom:8px;font-size:13px">
+                  <div style="font-weight:700">${esc(st.subject_name || st.name)} <span class="badge b-blue" style="font-size:10px">${esc(st.code)}</span></div>
+                  <div class="muted" style="font-size:12px;margin-top:1px">
+                    ${st.teacher ? `${esc(st.teacher)} · ` : ''}${(st.slots || []).map(sl => `${dayRu(sl.day)} ${sl.time} (${sl.room || '—'})`).join(', ')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="acts" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+              <button class="act primary btn-sm" style="flex:1" ${ME.reg_closed ? 'disabled' : ''} onclick='applyPlanOption(${idx})'>
+                ${ic('check')} Записаться на этот вариант
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    async function applyPlanOption(idx) {
+      if (ME.reg_closed) return toast('Регистрация закрыта');
+      const opt = PLAN_DATA?.options?.[idx];
+      if (!opt || !confirm(`Записаться на все потоки варианта #${idx + 1}?`)) return;
+      toast('Записываю на выбранные потоки…');
+      let success = 0, fail = 0;
+      for (const st of (opt.streams || [])) {
+        try {
+          const r = await api('/api/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              icsid: st.icsid,
+              curriculum_id: st.curriculum_id,
+              subject_id: st.subject_id,
+              study_years_id: st.study_years_id,
+              period: st.period,
+              stream_id: st.stream_id || st.id,
+              old_stream_id: st.old_stream_id,
+              label: `${st.subject_name || st.name} (${st.code})`
+            })
+          });
+          if (r.ok) success++; else fail++;
+        } catch (e) { fail++; }
+      }
+      store.clearApi();
+      toast(`Завершено: успешно ${success}, ошибок ${fail}`);
+      go('my');
+    }
+
+    // ============================================================
+    // 5. ЦЕЛИ И СЛЕЖКИ (TARGETS)
     // ============================================================
     function loadTargets() {
       cachedGet('/api/targets', (data, fc, err) => {
@@ -1852,6 +2003,7 @@
       home: loadHome,
       subjects: loadSubjects,
       my: loadMy,
+      plan: loadPlan,
       targets: loadTargets,
       profile: loadProfile,
       admin: loadAdmin
