@@ -1556,6 +1556,7 @@
 
           <div class="row" style="margin:20px 0 10px">
             <div style="font-weight:800;font-size:16px">${ic('target')} Активные слежки (${targets.length})</div>
+            ${targets.length ? `<button class="act danger btn-sm" onclick="clearAllTargets()">Очистить все</button>` : ''}
           </div>
 
           ${targets.map(t => {
@@ -1621,6 +1622,21 @@
         await api('/api/targets/delete', { method: 'POST', body: JSON.stringify({ id }) });
         toast('Слежка удалена');
         store.clearApi();
+        loadTargets();
+      } catch (e) { toast('Ошибка: ' + e.message); }
+    }
+
+    async function clearAllTargets() {
+      if (!confirm('Удалить все активные слежки?')) return;
+      toast('Удаляю слежки…');
+      try {
+        const d = await api('/api/targets');
+        for (const t of (d.targets || [])) {
+          await api('/api/targets/delete', { method: 'POST', body: JSON.stringify({ id: t.id }) });
+        }
+        WATCHED.clear();
+        store.clearApi();
+        toast('Все слежки удалены');
         loadTargets();
       } catch (e) { toast('Ошибка: ' + e.message); }
     }

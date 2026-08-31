@@ -826,6 +826,33 @@ def _handle_update(upd):
         notify_user(sender, fmt_targets(ts, sender))
         return
 
+    if cmd in ("deltarget", "delete_target", "removetarget"):
+        if not arg:
+            notify_user(sender, "Использование: /deltarget <код_или_id>\nПример: /deltarget CYB4002-ENG-8")
+            return
+        ts = load_targets(sender)
+        target_to_del = None
+        for t in ts:
+            if str(t.get("id")) == arg or str(t.get("stream_code", "")).lower() == arg.lower():
+                target_to_del = t
+                break
+        if target_to_del:
+            delete_target(sender, target_to_del["id"])
+            notify_user(sender, f"🗑 Слежка {target_to_del.get('stream_code') or target_to_del.get('name')} удалена.")
+        else:
+            notify_user(sender, f"Слежка «{arg}» не найдена. Список активных слежек: /targets")
+        return
+
+    if cmd in ("cleartargets", "clear_targets", "deltargets"):
+        ts = load_targets(sender)
+        if not ts:
+            notify_user(sender, "У вас нет активных слежек.")
+            return
+        for t in ts:
+            delete_target(sender, t["id"])
+        notify_user(sender, f"🗑 Все слежки ({len(ts)}) успешно удалены.")
+        return
+
     if not is_owner(sender):
         rec = user_get(sender)
         status = rec["status"] if rec else "none"
