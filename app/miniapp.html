@@ -582,7 +582,8 @@
     // ============================================================
     const tg = window.Telegram?.WebApp;
     try { tg?.ready(); tg?.expand(); } catch (e) { }
-    const INIT = tg?.initData || "";
+    const INIT = tg?.initData || (window.location.hash ? window.location.hash.slice(1) : "");
+
     const DAYS = [['MONDAY', 'Пн'], ['TUESDAY', 'Вт'], ['WEDNESDAY', 'Ср'], ['THURSDAY', 'Чт'], ['FRIDAY', 'Пт'], ['SATURDAY', 'Сб'], ['SUNDAY', 'Вс']];
     const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
@@ -613,7 +614,11 @@
 
     async function api(path, opts = {}) {
       opts.headers = { ...opts.headers, 'Content-Type': 'application/json' };
-      if (INIT) opts.headers['X-Telegram-Init-Data'] = INIT;
+      const curInit = INIT || (window.Telegram?.WebApp?.initData) || "";
+      if (curInit) {
+        opts.headers['X-Init-Data'] = curInit;
+        opts.headers['X-Telegram-Init-Data'] = curInit;
+      }
       const res = await fetch(path, opts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
