@@ -531,7 +531,7 @@
     <div class="content">
       <div class="page-head">
         <h1 id="page-title">Narxoz</h1>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px" id="head-acts">
           <button class="guide-btn" onclick="openSupportModal()">Поддержка</button>
           <button class="guide-btn" onclick="showGuide()">Справка</button>
         </div>
@@ -767,6 +767,16 @@
       const items = [...NAV];
       if (ME.admin) items.push(['admin', 'shield', 'Админ']);
 
+      // Шапка: добавляем кнопку Админки для администратора
+      const headActs = document.getElementById('head-acts');
+      if (headActs) {
+        headActs.innerHTML = `
+          ${ME.admin ? `<button class="guide-btn" style="color:var(--accent);border-color:var(--accent);font-weight:750" onclick="go('admin')">${ic('shield', 'ic-sm')} Админка</button>` : ''}
+          <button class="guide-btn" onclick="openSupportModal()">Поддержка</button>
+          <button class="guide-btn" onclick="showGuide()">Справка</button>
+        `;
+      }
+
       // Сайдбар
       document.getElementById('nav-side').innerHTML = items.map(i => `
         <button class="nav-item ${i[0] === CUR ? 'active' : ''}" data-nav="${i[0]}" onclick="go('${i[0]}')">
@@ -780,7 +790,7 @@
       `;
 
       // Нижняя панель
-      document.getElementById('bottomnav').innerHTML = items.filter(i => i[0] !== 'admin').map(b => `
+      document.getElementById('bottomnav').innerHTML = items.map(b => `
         <button class="bn-item ${b[0] === CUR ? 'active' : ''}" data-nav="${b[0]}" onclick="go('${b[0]}')">
           ${ic(b[1])} <span>${b[2]}</span>
         </button>
@@ -1652,6 +1662,20 @@
             <span class="badge b-green">Доступ активен</span>
           </div>
         </div>
+
+        ${ME.admin ? `
+          <div class="card" style="border:1px solid var(--accent);background:var(--accent-weak)">
+            <div class="row">
+              <div>
+                <div class="subj-name" style="color:var(--accent);display:flex;align-items:center;gap:6px">
+                  ${ic('shield', 'ic-sm')} Панель администратора
+                </div>
+                <div class="muted" style="margin-top:3px">Пользователи, метрики CPU/RAM, рассылки, календарь</div>
+              </div>
+              <button class="act primary btn-sm" onclick="go('admin')">Открыть</button>
+            </div>
+          </div>
+        ` : ''}
 
         <div class="card">
           <div class="subj-name" style="margin-bottom:8px">${ic('user')} Поддержка и обратная связь</div>
