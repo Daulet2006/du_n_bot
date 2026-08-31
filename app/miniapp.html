@@ -7,9 +7,10 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"></noscript>
 <style>
-  /* ===== CSS ДИЗАЙН-СИСТЕМА: PREMIUM MINIMALISM + SMOOTH MICRO-ANIMATIONS ===== */
+  /* ===== CSS ДИЗАЙН-СИСТЕМА: PREMIUM MINIMALISM + FAST RENDERING ===== */
   :root{
     --bg:#f6f8fc; --surface:#ffffff; --surface-2:#f1f4f9; --elev:#ffffff;
     --text:#0f172a; --text-2:#475569; --hint:#94a3b8; --line:rgba(15,23,42,0.08); --line-hover:rgba(79,70,229,0.3);
@@ -46,7 +47,7 @@
     --grad-glow:linear-gradient(135deg,rgba(99,102,241,0.18),rgba(139,92,246,0.12));
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;font:14.5px/1.55 'Plus Jakarta Sans',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  body{margin:0;font:14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Plus Jakarta Sans","Inter",sans-serif;
     background:var(--bg);color:var(--text);padding-bottom:82px;-webkit-font-smoothing:antialiased;letter-spacing:-0.015em}
   
   /* ===== ПЛАВНАЯ АНИМАЦИЯ ПЕРЕХОДА ВКЛАДОК ===== */
@@ -419,7 +420,16 @@ function toast(m){
 }
 function stale(on){document.getElementById('stale').classList.toggle('show',on);}
 const esc=s=>(s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const errBox=e=>`<div class="empty">${ic('info','ic-lg')}<br>Ошибка: ${esc(e?.message||e)}</div>`;
+const errBox=(e,retryFn)=>`
+  <div class="empty view-animate" style="padding:40px 16px;text-align:center">
+    <div style="font-size:36px;color:var(--accent);margin-bottom:12px">${ic('info','ic-lg')}</div>
+    <div style="font-weight:750;font-size:16px;margin-bottom:6px">Не удалось загрузить данные</div>
+    <div class="muted" style="margin-bottom:18px;max-width:320px;margin-left:auto;margin-right:auto;line-height:1.45">${esc(e?.message||e)}</div>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <button class="act primary" onclick="${retryFn||'gate()'}">${ic('refresh')} Повторить попытку</button>
+      <button class="act ghost" onclick="openSupportModal()">${ic('messageSquare')} Поддержка</button>
+    </div>
+  </div>`;
 
 const store={_m:{},
   get(k){try{return localStorage.getItem(k)}catch(e){return this._m[k]??null}},
@@ -432,13 +442,31 @@ async function api(path,opts={}){
     toast('Регистрация закрыта — доступен только просмотр расписания');
     throw new Error('reg_closed');
   }
-  const r=await fetch(path,{...opts,headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}});
-  const data=await r.json().catch(()=>({}));
-  if(!r.ok){
-    if(data.error==='bad_credentials' && ME.status==='approved') reLogin();
-    const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;
+  const ctrl=new AbortController();
+  const timeoutMs=path==='/api/request-access'?25000:15000;
+  const timeoutId=setTimeout(()=>ctrl.abort(),timeoutMs);
+  try{
+    const r=await fetch(path,{
+      ...opts,
+      signal:ctrl.signal,
+      headers:{'X-Init-Data':INIT,'Content-Type':'application/json',...(opts.headers||{})}
+    });
+    clearTimeout(timeoutId);
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){
+      if(data.error==='bad_credentials'&&ME.status==='approved') reLogin();
+      const e=new Error(data.error||('HTTP '+r.status));e.data=data;e.status=r.status;throw e;
+    }
+    return data;
+  }catch(e){
+    clearTimeout(timeoutId);
+    if(e.name==='AbortError'){
+      const err=new Error('Превышено время ожидания ответа сервера. Нажмите, чтобы повторить.');
+      err.isTimeout=true;
+      throw err;
+    }
+    throw e;
   }
-  return data;
 }
 function reLogin(){
   if(ME.status!=='approved')return; ME.status=null;
@@ -448,14 +476,23 @@ function reLogin(){
 }
 async function cachedGet(path,render){
   const key='c:'+path,cached=store.get(key);
-  if(cached){try{render(JSON.parse(cached),true)}catch(e){}}
+  let hasRendered=false;
+  if(cached){
+    try{render(JSON.parse(cached),true);hasRendered=true;}catch(e){}
+  }
   stale(true);
   try{
     const data=await api(path);
     const s=JSON.stringify(data);
-    if(s!==cached){store.set(key,s);render(data,false);}
+    if(s!==cached||!hasRendered){
+      store.set(key,s);
+      render(data,false);
+    }
   }
-  catch(e){if(!cached)render(null,false,e);}
+  catch(e){
+    if(!hasRendered) render(null,false,e);
+    else toast('Не удалось обновить: '+(e.message||e));
+  }
   finally{stale(false);}
 }
 function confirmAsync(m){return new Promise(res=>{if(tg?.showConfirm)tg.showConfirm(m,res);else res(confirm(m));});}
@@ -478,9 +515,17 @@ async function gate(){
   document.getElementById('side-logo').innerHTML = ic('gradCap');
   document.getElementById('guide-ic').innerHTML = ic('help','ic-sm');
   const appEl=document.getElementById('app');
-  if(!INIT){appEl.innerHTML=`<div class="empty">${ic('lock','ic-lg')}<br><br>Откройте панель через Telegram-бота (@...).</div>`;return;}
-  try{ ME=await api('/api/me'); }
-  catch(e){ appEl.innerHTML=errBox(e); return; }
+  if(!INIT){
+    appEl.innerHTML=`<div class="empty view-animate">${ic('lock','ic-lg')}<br><br>Откройте панель через Telegram-бота.</div>`;
+    return;
+  }
+  appEl.innerHTML=`<div class="empty view-animate"><span class="spin"></span> Проверяю доступ…</div>`;
+  try{
+    ME=await api('/api/me');
+  }catch(e){
+    appEl.innerHTML=errBox(e,'gate()');
+    return;
+  }
   if(ME.status==='approved') return renderApp();
   if(ME.status==='pending') return screenMsg('clock','Заявка на рассмотрении','Как только владелец одобрит доступ, вам придет сообщение. Откройте приложение заново.');
   if(ME.status==='blocked') return screenMsg('lock','Доступ ограничен','Обратитесь к администратору для разблокировки.');
@@ -624,8 +669,10 @@ function go(v){
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 function loadHome(){
+  const box=document.getElementById('view-home');if(!box)return;
+  if(!store.get('c:/api/my')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка расписания…</div>';
   cachedGet('/api/my',(data,fc,err)=>{
-    const box=document.getElementById('view-home');if(err)return box.innerHTML=errBox(err);
+    if(err)return box.innerHTML=errBox(err,'loadHome()');
     const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
     MY_ITEMS=reg;
     const perWeek=reg.reduce((n,x)=>n+(x.slots||[]).length,0);
@@ -877,8 +924,10 @@ async function watchChain(i,auto){
 }
 
 function loadSubjects(){
+  const box=document.getElementById('view-subjects'); if(!box) return;
+  if(!store.get('c:/api/subjects')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка предметов…</div>';
   cachedGet('/api/subjects',async (data,fc,err)=>{
-    const box=document.getElementById('view-subjects'); if(err)return box.innerHTML=errBox(err);
+    if(err)return box.innerHTML=errBox(err,'loadSubjects()');
     SUBJECTS=data.subjects||[]; 
     await refreshWatched();
     if(!SUBJECTS.length)return box.innerHTML=`<div class="empty">${ic('subjects','ic-lg')}<br>Предметов не найдено.</div>`;
@@ -1050,8 +1099,10 @@ const fmtM=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 function setMyView(v){MY_VIEW=v;loadMy();}
 
 function loadMy(){
+  const box=document.getElementById('view-my');if(!box)return;
+  if(!store.get('c:/api/my')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка расписания…</div>';
   cachedGet('/api/my',(data,fc,err)=>{
-    const box=document.getElementById('view-my');if(err)return box.innerHTML=errBox(err);
+    if(err)return box.innerHTML=errBox(err,'loadMy()');
     const items=data.items||[],reg=items.filter(x=>x.registered),notReg=items.filter(x=>!x.registered);
     MY_ITEMS=reg;
 
@@ -1441,8 +1492,10 @@ async function setNewStreams(on){
 }
 
 function loadTargets(){
+  const box=document.getElementById('view-targets');if(!box)return;
+  if(!store.get('c:/api/targets')) box.innerHTML='<div class="empty"><span class="spin"></span> Загрузка слежек…</div>';
   cachedGet('/api/targets',(data,fc,err)=>{
-    const box=document.getElementById('view-targets');if(err)return box.innerHTML=errBox(err);
+    if(err)return box.innerHTML=errBox(err,'loadTargets()');
     const {targets,status,prefix}=data;
     
     const list = targets.length ? targets.map(t=>{
@@ -1857,7 +1910,7 @@ async function loadAdmin(){
     ADMIN_DATA = {...uData, tickets: sData.all_tickets || [], open_count: sData.open_count || 0};
     renderAdmin();
   }catch(e){
-    box.innerHTML=errBox(e);
+    box.innerHTML=errBox(e,'loadAdmin()');
   }
 }
 function adminSub(s){ADMIN_SUB=s;PAGE.users=0;renderAdmin();}

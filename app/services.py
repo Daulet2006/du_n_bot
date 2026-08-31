@@ -288,7 +288,7 @@ def api_streams(auth, q):
     return out
 
 
-def api_my(auth):
+def _api_my_raw(auth):
     subjects = all_subjects(auth)
     registered = [s for s in subjects if s.get("current_stream_id")]
     streams_by_subj = {s["subject_id"]: st for s, st in fetch_all_streams(auth, registered)}
@@ -312,6 +312,10 @@ def api_my(auth):
                 item["building"] = next((b for (_d, _t, _r, b) in slots if b), "")
         out.append(item)
     return out
+
+
+def api_my(auth):
+    return cached(f"{auth.uid}:api_my", lambda: _api_my_raw(auth))
 
 
 def _slot_minutes(slots):
