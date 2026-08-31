@@ -139,20 +139,36 @@ def main():
     threading.Thread(target=reminders_loop, daemon=True).start()
     threading.Thread(target=backup_daily, daemon=True).start()
 
-    import platform
     approved_now = count_approved()
     users_total = len(users_list())
     notify(
-        "🤖 БОТ ЗАПУЩЕН\n"
-        "═" * 30 + "\n"
-        f"🌐 Порт:      {HTTP_PORT}\n"
-        f"🔗 Мини-апп: {'OK' if WEBAPP_URL else '— не настроен'}\n"
-        f"🔐 Шифрование: {'ON' if _fernet else 'OFF'}\n"
-        f"👥 Юзеры:    {approved_now} / {users_total} одобрено\n"
-        "═" * 30 + "\n"
-        "📥 Команды админа:\n"
-        "/app · /status · /users · /pending\n"
-        "/tickets · /broadcast · /setmax · /help"
+        "Бот запущен\n"
+        f"Порт: {HTTP_PORT} | Мини-апп: {'OK' if WEBAPP_URL else 'нет'} | Шифр: {'ON' if _fernet else 'OFF'}\n"
+        f"Пользователи: {approved_now} одобрено из {users_total}\n\n"
+        "Команды пользователей:\n"
+        "/app — веб-панель (расписание, потоки, планировщик, цели)\n"
+        "/my — мои записанные предметы, группы, преподаватели и аудитории\n"
+        "/schedule — расписание занятий на сегодня\n"
+        "/week — расписание на всю неделю\n"
+        "/targets — активные слежки и цепочки авто-записи\n"
+        "/login — регистрация через du.narxoz.kz\n"
+        "/status — статус доступа и слежек\n"
+        "/support <текст> — написать в поддержку\n"
+        "/help — справка по всем командам\n\n"
+        "Команды администратора:\n"
+        "/users — список всех пользователей\n"
+        "/pending — заявки, ожидающие одобрения\n"
+        "/approve <id> — одобрить пользователя\n"
+        "/block <id> — заблокировать пользователя\n"
+        "/add @username — добавить в вайтлист\n"
+        "/tickets — все обращения в поддержку\n"
+        "/tickets_open — только открытые тикеты\n"
+        "/reply <id> <текст> — ответить на тикет\n"
+        "/broadcast <текст> — рассылка всем пользователям\n"
+        "/setmax <N> — лимит пользователей\n"
+        "/status — статус системы и слежек\n"
+        "/stats — статистика проверок\n"
+        "/metrics — нагрузка сервера (CPU, RAM, RPS)"
     )
 
     while True:
