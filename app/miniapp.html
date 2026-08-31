@@ -1443,10 +1443,22 @@
     }
 
     function renderPlanResults() {
-      if (!PLAN_DATA || !PLAN_DATA.options || !PLAN_DATA.options.length) {
-        return `<div class="empty">${ic('sparkle', 'ic-lg')}<br>Не найдено вариантов под указанные фильтры.<br>Попробуйте изменить параметры.</div>`;
+      let opts = PLAN_DATA?.options || [];
+      if (!opts.length && PLAN_DATA?.assignment && PLAN_DATA.assignment.length) {
+        const valid = PLAN_DATA.assignment.filter(x => !x.unplaced);
+        const unp = PLAN_DATA.assignment.filter(x => x.unplaced);
+        opts = [{
+          streams: valid,
+          unplaced: unp,
+          days: PLAN_DATA.days || [],
+          free_days: PLAN_DATA.days_off || 0,
+          windows: 0,
+          score: 100
+        }];
       }
-      const opts = PLAN_DATA.options;
+      if (!opts.length) {
+        return `<div class="card empty">${ic('sparkle', 'ic-lg')}<br>Не найдено вариантов расписания под выбранные фильтры.<br>Попробуйте выбрать другие дни или профиль.</div>`;
+      }
       return `
         <div class="row" style="margin:20px 0 10px">
           <div style="font-weight:800;font-size:16px">${ic('compass')} Найдено вариантов (${opts.length})</div>
@@ -1457,7 +1469,8 @@
               <div>
                 <div class="subj-name">Вариант #${idx + 1}</div>
                 <div class="muted" style="margin-top:2px">
-                  Окон: <b>${opt.windows ?? 0}</b> · Свободных дней: <b>${opt.free_days ?? 0}</b> · Пар: <b>${(opt.streams || []).length}</b>
+                  Свободных дней: <b>${opt.free_days ?? 0}</b> · Потоков: <b>${(opt.streams || []).length}</b>
+                  ${(opt.unplaced || []).length ? ` · <span style="color:var(--danger)">Не подобрано: ${opt.unplaced.length}</span>` : ''}
                 </div>
               </div>
               <span class="badge b-green">Оценка: ${Math.round(opt.score || 100)}</span>
@@ -1466,10 +1479,16 @@
             <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
               ${(opt.streams || []).map(st => `
                 <div style="margin-bottom:8px;font-size:13px">
-                  <div style="font-weight:700">${esc(st.subject_name || st.name)} <span class="badge b-blue" style="font-size:10px">${esc(st.code)}</span></div>
-                  <div class="muted" style="font-size:12px;margin-top:1px">
-                    ${st.teacher ? `${esc(st.teacher)} · ` : ''}${(st.slots || []).map(sl => `${dayRu(sl.day)} ${sl.time} (${sl.room || '—'})`).join(', ')}
+                  <div style="font-weight:700">${esc(st.subject_name || st.name || st.subject)} <span class="badge b-blue" style="font-size:10px">${esc(st.code || '')}</span></div>
+                  <div class="muted" style="font-size:12px;margin-top:2px">
+                    ${st.teacher ? `<span>${esc(st.teacher)} · </span>` : ''}${(st.slots || []).map(fmtSlot).join(' · ')}
                   </div>
+                </div>
+              `).join('')}
+
+              ${(opt.unplaced || []).map(u => `
+                <div style="margin-bottom:6px;font-size:12.5px;color:var(--danger)">
+                  ⚠️ <b>${esc(u.name || u.subject)}</b>: нет потоков без наложений
                 </div>
               `).join('')}
             </div>
@@ -1808,6 +1827,7 @@
         <div class="subtabs">
           <button class="subtab ${ADMIN_SUB === 'users' ? 'active' : ''}" onclick="setAdminSub('users')">Пользователи</button>
           <button class="subtab ${ADMIN_SUB === 'metrics' ? 'active' : ''}" onclick="setAdminSub('metrics')">Метрики</button>
+          <button class="subtab ${ADMIN_SUB === 'logs' ? 'active' : ''}" onclick="setAdminSub('logs')">Логи</button>
           <button class="subtab ${ADMIN_SUB === 'broadcast' ? 'active' : ''}" onclick="setAdminSub('broadcast')">Рассылка</button>
           <button class="subtab ${ADMIN_SUB === 'settings' ? 'active' : ''}" onclick="setAdminSub('settings')">Настройки</button>
         </div>
@@ -1823,6 +1843,18 @@
 
     let USER_FILTER = 'all';
     function setUserFilter(f) { USER_FILTER = f; renderAdminSub(); }
+
+    let LOG_FILTER = '';
+    function setLogFilter(lvl) { LOG_FILTER = lvl; renderAdminSub(); }
+
+    async function clearLogs() {
+      if (!confirm('Очистить журнал логов?')) return;
+      try {
+        await api('/api/admin/logs/clear', { method: 'POST' });
+        toast('Логи очищены');
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message); }
+    }
 
     async function renderAdminSub() {
       const el = document.getElementById('admin-sub-content');
@@ -1898,6 +1930,47 @@
             </div>
           `;
         } catch (e) { el.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; }
+      } else if (ADMIN_SUB === 'logs') {
+        try {
+          const d = await api('/api/admin/logs?level=' + encodeURIComponent(LOG_FILTER || ''));
+          const logs = d.logs || [];
+          el.innerHTML = `
+            <div class="card" style="padding:12px 14px;margin-bottom:12px">
+              <div class="row">
+                <div class="muted">Записей в журнале: <b>${logs.length}</b></div>
+                <div style="display:flex;gap:6px">
+                  <button class="act ghost btn-sm" onclick="renderAdminSub()">${ic('sparkle', 'ic-sm')} Обновить</button>
+                  <button class="act danger btn-sm" onclick="clearLogs()">${ic('trash', 'ic-sm')} Очистить</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="modes" style="margin-bottom:12px">
+              <button class="act ${!LOG_FILTER ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('')">Все</button>
+              <button class="act ${LOG_FILTER === 'ERROR' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('ERROR')">🚨 Ошибки</button>
+              <button class="act ${LOG_FILTER === 'WARNING' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('WARNING')">⚠️ Предупреждения</button>
+              <button class="act ${LOG_FILTER === 'INFO' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('INFO')">✅ Инфо / Успех</button>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:8px">
+              ${logs.map(l => {
+                const isErr = l.level === 'ERROR';
+                const isWarn = l.level === 'WARNING';
+                const badgeCls = isErr ? 'b-red' : (isWarn ? 'b-amber' : 'b-green');
+                const icon = isErr ? '🚨' : (isWarn ? '⚠️' : '✅');
+                return `
+                  <div class="card" style="padding:10px 12px;margin:0;border-left:3px solid ${isErr ? 'var(--danger)' : (isWarn ? 'var(--warning)' : 'var(--accent)')}">
+                    <div class="row" style="margin-bottom:4px">
+                      <span class="badge ${badgeCls}" style="font-size:10.5px">${icon} ${l.level}</span>
+                      <span class="muted" style="font-size:11px">${esc(l.time || '')}</span>
+                    </div>
+                    <div style="font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;color:var(--text-1)">${esc(l.msg || '')}</div>
+                  </div>
+                `;
+              }).join('') || `<div class="empty">Логов по выбранному фильтру нет</div>`}
+            </div>
+          `;
+        } catch (e) { el.innerHTML = `<div class="empty">Ошибка загрузки логов: ${esc(e.message)}</div>`; }
       } else if (ADMIN_SUB === 'broadcast') {
         el.innerHTML = `
           <div class="card">

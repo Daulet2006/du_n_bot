@@ -139,6 +139,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"server": server_metrics(), "requests": request_stats(),
                                         "uptime": fmt_dur(time.time() - STATE["start_time"]),
                                         "checks": STATE["checks"]})
+            if u.path == "/api/admin/logs":
+                if not ctx["admin"]:
+                    return self._send(403, {"error": "forbidden"})
+                lvl = q.get("level", [""])[0].upper()
+                items = list(config.RECENT_LOGS)
+                if not items:
+                    log_file = config.LOG_DIR / "auto_bot.log"
+                    if log_file.exists():
+                        try:
+                            lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()[-300:]
+                            for line in lines:
+                                parts = line.split(" | ", 2)
+                                if len(parts) == 3:
+                                    items.append({"time": parts[0].strip(), "level": parts[1].strip(), "msg": parts[2].strip()})
+                                else:
+                                    items.append({"time": "", "level": "INFO", "msg": line})
+                        except Exception:
+                            pass
+                if lvl:
+                    items = [x for x in items if x.get("level") == lvl]
+                items.reverse()
+                return self._send(200, {"logs": items[:150]})
             # --- дальше нужен approved + рабочий auth ---
             if ctx["status"] != "approved":
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
@@ -261,6 +283,9 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/admin/broadcast":
                     n = broadcast((body.get("text") or "").strip())
                     return self._send(200, {"ok": True, "sent": n})
+                if u.path == "/api/admin/logs/clear":
+                    config.RECENT_LOGS.clear()
+                    return self._send(200, {"ok": True})
                 if u.path == "/api/admin/preapprove":
                     ok, m = admin_preapprove(body.get("username", ""))
                     return self._send(200, {"ok": ok, "message": m})

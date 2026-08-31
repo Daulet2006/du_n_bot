@@ -882,6 +882,39 @@ def _handle_update(upd):
         notify(stats_text())
     elif cmd in ("metrics", "server"):
         notify(metrics_text())
+    elif cmd in ("logs", "log", "journal"):
+        lvl = arg.strip().upper()
+        if lvl in ("ERR", "ERROR", "ERRORS"):
+            lvl = "ERROR"
+        elif lvl in ("WARN", "WARNING", "WARNINGS"):
+            lvl = "WARNING"
+        elif lvl in ("INFO", "SUCCESS"):
+            lvl = "INFO"
+        else:
+            lvl = ""
+        items = list(config.RECENT_LOGS)
+        if not items:
+            log_file = config.LOG_DIR / "auto_bot.log"
+            if log_file.exists():
+                try:
+                    for line in log_file.read_text(encoding="utf-8", errors="ignore").splitlines()[-100:]:
+                        parts = line.split(" | ", 2)
+                        if len(parts) == 3:
+                            items.append({"time": parts[0].strip(), "level": parts[1].strip(), "msg": parts[2].strip()})
+                except Exception:
+                    pass
+        if lvl:
+            items = [x for x in items if x.get("level") == lvl]
+        if not items:
+            notify(f"Журнал логов пуст{f' (по фильтру {lvl})' if lvl else ''}.")
+        else:
+            last_logs = items[-15:]
+            lines = [f"📋 Журнал событий бота ({lvl or 'ВСЕ'}):\nФильтры: /logs error · /logs warn · /logs info\n"]
+            for l in last_logs:
+                icon = "🚨" if l.get("level") == "ERROR" else ("⚠️" if l.get("level") == "WARNING" else "✅")
+                t_str = l.get("time", "").split(" ")[-1] if " " in l.get("time", "") else l.get("time", "")
+                lines.append(f"{icon} {t_str} [{l.get('level')}] {l.get('msg')}")
+            notify("\n".join(lines))
     elif cmd in ("users", "pending"):
         notify(users_text(only_pending=(cmd == "pending")))
     elif cmd in ("tickets", "tickets_open"):

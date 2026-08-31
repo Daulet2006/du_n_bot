@@ -86,7 +86,25 @@ for _d in (DATA_DIR, LOG_DIR):
 # LOGGING
 # ============================================================
 
-_handlers = [logging.StreamHandler(sys.stdout)]
+import collections
+
+RECENT_LOGS = collections.deque(maxlen=1000)
+
+
+class MemoryLogHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            RECENT_LOGS.append({
+                "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(record.created)),
+                "level": record.levelname,
+                "msg": record.getMessage()
+            })
+        except Exception:
+            pass
+
+
+_mem_handler = MemoryLogHandler()
+_handlers = [logging.StreamHandler(sys.stdout), _mem_handler]
 try:
     _handlers.append(logging.FileHandler(LOG_DIR / "auto_bot.log", encoding="utf-8"))
 except OSError:
@@ -98,8 +116,6 @@ logging.basicConfig(
     handlers=_handlers,
 )
 log = logging.getLogger("narxoz")
-if len(_handlers) == 1:
-    log.warning("Файловый лог недоступен — только stdout.")
 
 
 # ============================================================

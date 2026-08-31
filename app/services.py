@@ -492,17 +492,28 @@ def api_plan(auth, profile, when="morning", teacher="", avoid_days=""):
     assignment = []
     for i, cand in enumerate(best.get("chosen", [])):
         if cand:
-            item = {"subject": cand["subject"], "code": cand["code"],
-                    "teacher": cand["teacher"], "stream_id": cand["stream_id"],
+            item = {"subject": cand["subject"], "name": cand["subject"], "subject_name": cand["subject"],
+                    "code": cand["code"], "teacher": cand["teacher"], "stream_id": cand["stream_id"],
                     "current": cand["current"], "free": cand["free"], "slots": fmt(cand["m"])}
             item.update(cand["sp"])
             assignment.append(item)
-        else:
-            assignment.append({"unplaced": True, "subject": order[i][0]["subject"]})
+        elif i < len(order) and order[i]:
+            assignment.append({"unplaced": True, "subject": order[i][0]["subject"], "name": order[i][0]["subject"]})
     _sc, unplaced, days = best.get("meta", (0, 0, []))
+    valid_streams = [x for x in assignment if not x.get("unplaced")]
+    options = []
+    if valid_streams:
+        options.append({
+            "streams": valid_streams,
+            "unplaced": [x for x in assignment if x.get("unplaced")],
+            "days": days,
+            "free_days": max(0, 6 - len([d for d in days if d != "SUNDAY"])),
+            "windows": 0,
+            "score": round(max(50, 100 + (_sc / 100)))
+        })
     return {"profile": profile, "when": when, "teacher": teacher,
-            "avoid_days": sorted(avoid), "assignment": assignment, "days": days,
-            "days_off": max(0, 6 - len([d for d in days if d != "SUNDAY"])),
+            "avoid_days": sorted(avoid), "assignment": assignment, "options": options,
+            "days": days, "days_off": max(0, 6 - len([d for d in days if d != "SUNDAY"])),
             "unplaced": unplaced, "capped": stopped[0]}
 
 
