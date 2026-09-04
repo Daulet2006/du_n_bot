@@ -95,7 +95,26 @@ def monitored_user_ids():
     for uid in users_approved_ids():
         if uid not in ids:
             ids.append(uid)
-    return ids
+    
+    # Сортируем: сначала Владелец, Админы, VIP и пользователи с fast_check, затем обычные студенты
+    from services import get_user_role, get_user_permissions
+    def priority_key(uid):
+        role = get_user_role(uid)
+        perms = get_user_permissions(uid)
+        is_fast = perms.get("fast_check", False)
+        if role == "owner":
+            return (0, 0)
+        elif role == "admin":
+            return (1, 0)
+        elif role == "vip" or is_fast:
+            return (2, 0)
+        elif role == "support":
+            return (3, 0)
+        elif role == "restricted":
+            return (5, 0)
+        return (4, 0) # student
+        
+    return sorted(ids, key=priority_key)
 
 
 def main():
@@ -130,7 +149,7 @@ def main():
         f"Порт: {HTTP_PORT} | Мини-апп: {'OK' if WEBAPP_URL else 'нет'} | Шифр: {'ON' if _fernet else 'OFF'}\n"
         f"Пользователи: {approved_now} одобрено из {users_total}\n\n"
         "Команды пользователей:\n"
-        "/app — веб-панель (расписание, потоки, планировщик, цели)\n"
+        "/app — веб-панель (расписание, потоки, планировщик, цели, add/drop)\n"
         "/my — мои записанные предметы, группы, преподаватели и аудитории\n"
         "/schedule — расписание занятий на сегодня\n"
         "/week — расписание на всю неделю\n"
@@ -140,15 +159,18 @@ def main():
         "/support <текст> — написать в поддержку\n"
         "/help — справка по всем командам\n\n"
         "Команды администратора:\n"
+        "/role <id> <роль> — назначить роль (owner, admin, support, vip, student, restricted)\n"
+        "/perm <id> <perm>=1/0 — точечные права\n"
+        "/mode <registration|add_drop|calendar_only|maintenance> — режим системы\n"
+        "/audit — журнал безопасных действий\n"
         "/users — список всех пользователей\n"
         "/pending — заявки, ожидающие одобрения\n"
         "/approve <id> — одобрить пользователя\n"
         "/block <id> — заблокировать пользователя\n"
         "/add @username — добавить в вайтлист\n"
         "/tickets — все обращения в поддержку\n"
-        "/tickets_open — только открытые тикеты\n"
         "/reply <id> <текст> — ответить на тикет\n"
-        "/broadcast <текст> — рассылка всем пользователям\n"
+        "/broadcast [role:<role>] <текст> — рассылка с таргетингом\n"
         "/setmax <N> — лимит пользователей\n"
         "/status — статус системы и слежек\n"
         "/stats — статистика проверок\n"
@@ -159,11 +181,16 @@ def main():
         STATE["checks"] += 1
         check = STATE["checks"]
         try:
-            closed = setting_get("reg_closed", "0") == "1"
+            sys_mode = setting_get("system_mode", "registration")
+            if sys_mode == "maintenance":
+                wait(CHECK_INTERVAL * 2)
+                continue
+            
+            closed = (setting_get("reg_closed", "0") == "1") or (sys_mode == "calendar_only")
             if closed != config.REG_CLOSED:
                 config.REG_CLOSED = closed
-                log.info("Режим: %s", "КАЛЕНДАРЬ (Narxoz не опрашиваем)" if closed
-                         else "слежка за потоками включена")
+                log.info("Режим: %s (mode=%s)", "КАЛЕНДАРЬ (Narxoz не опрашиваем)" if closed
+                         else "слежка за потоками включена", sys_mode)
             if closed:
                 wait(CHECK_INTERVAL * 3)   # регистрация закрыта — ни одного запроса к Narxoz
                 continue

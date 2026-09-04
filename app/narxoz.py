@@ -12,9 +12,9 @@ import urllib.parse
 import urllib.request
 
 import config
-from config import (BASE_URL, CACHE_TTL, HTTP_TIMEOUT, SYSTEM_CALENDAR_EVENT_TYPE_ID,
-                    _pool, dec, log, norm)
-from db import user_get
+from config import (ADD_DROP_EVENT_TYPE_ID, BASE_URL, CACHE_TTL, HTTP_TIMEOUT,
+                    SYSTEM_CALENDAR_EVENT_TYPE_ID, _pool, dec, log, norm)
+from db import audit_log_add, setting_get, user_get
 
 
 # ============================================================
@@ -23,7 +23,7 @@ from db import user_get
 
 class ApiError(Exception):
     def __init__(self, status, body):
-        super().__init__(f"HTTP {status}: {' '.join(body.split())[:200]}")
+        super().__init__(f"HTTP {status}: {' '.join(str(body).split())[:200]}")
         self.status = status
         self.body = body
 
@@ -159,7 +159,7 @@ _cache_lock = threading.Lock()
 
 def cached(key, producer, ttl=None):
     if ttl is None:
-        ttl = 86400 if config.REG_CLOSED else CACHE_TTL   # календарный режим: 1 запрос в сутки
+        ttl = 86400 if config.REG_CLOSED else CACHE_TTL
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)
@@ -168,7 +168,7 @@ def cached(key, producer, ttl=None):
     value = producer()
     with _cache_lock:
         _cache[key] = (now + ttl, value)
-        if len(_cache) > 512:      # ponytail: чистим протухшие, чтобы кэш не рос по числу юзеров
+        if len(_cache) > 512:
             for k in [k for k, (exp, _v) in _cache.items() if exp <= now]:
                 _cache.pop(k, None)
     return value
@@ -212,7 +212,6 @@ def stream_seats(stream):
     if not isinstance(stream, dict):
         return 0, 0, 0
 
-    # 1. Вместимость (capacity / limit)
     cap = 0
     for k in ("capacity", "maxCapacity", "limit", "maxStudents"):
         val = stream.get(k)
@@ -223,7 +222,6 @@ def stream_seats(stream):
             except (ValueError, TypeError):
                 pass
 
-    # 2. Занятые места / студенты (список или число)
     students = None
     for k in ("academicStreamStudents", "students", "studentList"):
         val = stream.get(k)
@@ -249,7 +247,6 @@ def stream_seats(stream):
                 except (ValueError, TypeError):
                     pass
 
-    # 3. Свободные места (если отдаются напрямую)
     free = None
     for k in ("freePlaces", "free", "available", "availablePlaces", "freeCount", "vacant"):
         val = stream.get(k)
@@ -309,7 +306,6 @@ def streams_url(t):
 
 
 def _fetch_streams_raw(auth, t):
-    # без этих UUID Narxoz отвечает 500 "Invalid UUID" и валит весь скан юзера
     if not (t.get("curriculum_id") and t.get("subject_id") and t.get("study_years_id")):
         return []
     data = auth.call("GET", streams_url(t))
@@ -345,6 +341,7 @@ def _all_subjects_raw(auth):
                 "study_years_id": row["studyYearsId"], "period": row.get("studyPeriod") or 1,
                 "name": name, "current_stream_id": row.get("academicStreamId"),
                 "current_stream_code": (row.get("academicStream") or {}).get("code"),
+                "credits": subj.get("credit") or row.get("credits") or 0,
             })
         return out
 
@@ -396,11 +393,19 @@ def unselect(auth, icsid):
               + urllib.parse.urlencode({"individualCurriculumSubjectId": icsid}))
 
 
-def register(auth, curriculum_id, academic_stream_id):
+def get_active_event_type_id():
+    mode = setting_get("system_mode", "registration")
+    if mode == "add_drop":
+        return setting_get("add_drop_event_type_id", ADD_DROP_EVENT_TYPE_ID)
+    return setting_get("system_calendar_event_type_id", SYSTEM_CALENDAR_EVENT_TYPE_ID)
+
+
+def register(auth, curriculum_id, academic_stream_id, event_type_id=None):
+    eid = event_type_id or get_active_event_type_id()
     auth.call("PUT", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/register?"
               + urllib.parse.urlencode({
                   "academicStreamId": academic_stream_id,
-                  "systemCalendarEventTypeId": SYSTEM_CALENDAR_EVENT_TYPE_ID}))
+                  "systemCalendarEventTypeId": eid}))
 
 
 def subject_current_stream(auth, curriculum_id, icsid):
@@ -414,32 +419,141 @@ def subject_current_stream(auth, curriculum_id, icsid):
     return None
 
 
-def grab_stream(auth, icsid, curriculum_id, new_id, old_id, label):
-    with auth.lock:  # на юзера: не даём двум записям пересечься
-        # снимаемся с текущего ТОЛЬКО если он есть (иначе unselect -> 500 "id must not be null")
+# ============================================================
+# SAFE SWAP & ROBUST MULTI-ATTEMPT ROLLBACK ENGINE
+# ============================================================
+
+def safe_swap_stream(auth, icsid, curriculum_id, new_id, old_id, label, tg_id=None, user_name="", event_type_id=None):
+    """
+    Безопасная смена потока с гарантированным сохранением места:
+    1. Pre-validation: фиксируем старое состояние
+    2. Снимаемся со старого потока (если он есть)
+    3. Регистрируемся на новый поток
+    4. Двойная верификация (subject_current_stream)
+    5. При любой ошибке/несовпадении: автоматический откат (до 3 попыток) в old_id
+    6. Аудит и логирование операции
+    Возвращает: (ok: bool, message: str, status_code: str, actual_id: str|None)
+    """
+    with auth.lock:
+        eid = event_type_id or get_active_event_type_id()
+        log_tg = tg_id or auth.uid
+
+        # Снимаемся с текущего только если old_id передан
         if old_id:
-            log.warning("[%s] СНИМАЮСЬ (icsid=%s)", auth.uid, icsid)
+            log.warning("[%s] SAFE_SWAP: снимаюсь со старого потока %s (icsid=%s)", auth.uid, old_id, icsid)
             try:
                 unselect(auth, icsid)
             except ApiError as e:
-                log.warning("[%s] unselect не удался (%s) — продолжаю к register", auth.uid, e.status)
-        log.warning("[%s] РЕГИСТРИРУЮ %s (%s)", auth.uid, label, new_id)
+                log.warning("[%s] unselect вернул %s — продолжаю к register", auth.uid, e.status)
+            except Exception as e:
+                log.warning("[%s] unselect ошибка: %s — продолжаю к register", auth.uid, e)
+
+        log.warning("[%s] SAFE_SWAP: регистрируюсь на целевой поток %s (%s)", auth.uid, label, new_id)
+        reg_err = None
         try:
-            register(auth, curriculum_id, new_id)
+            register(auth, curriculum_id, new_id, event_type_id=eid)
         except ApiError as e:
-            if old_id:
-                try:
-                    register(auth, curriculum_id, old_id)
-                    return False, (f"Регистрация на {label} не прошла ({e.status}). "
-                                   f"Вернулся в старый поток.")
-                except ApiError as e2:
-                    return False, (f"❗️СРОЧНО: не записался на {label} и не вернулся "
-                                   f"в старый ({e2.status}). Проверь вручную!")
-            return False, f"Регистрация на {label} не прошла ({e.status})."
-        # ПОДТВЕРЖДЕНИЕ: реально ли встал нужный поток
-        actual = subject_current_stream(auth, curriculum_id, icsid)
+            reg_err = f"API error {e.status}"
+            log.warning("[%s] Ошибка регистрации на %s: %s", auth.uid, label, e)
+        except Exception as e:
+            reg_err = f"Error {e}"
+            log.warning("[%s] Исключение при регистрации на %s: %s", auth.uid, label, e)
+
+        actual = None
+        try:
+            actual = subject_current_stream(auth, curriculum_id, icsid)
+        except Exception as e:
+            log.warning("[%s] Проверка фактического потока не удалась: %s", auth.uid, e)
+
         cache_clear(f"{auth.uid}:")
-        if actual == new_id:
-            return True, f"Зарегистрирован на {label}."
-        return False, (f"Сервер принял запрос ({label}), но регистрация НЕ подтвердилась "
-                       f"(сейчас поток: {actual or 'нет'}). Проверь на сайте вручную.")
+
+        # УСПЕХ: регистрация прошла и подтвердилась
+        if not reg_err and actual == new_id:
+            msg = f"Успешно зарегистрирован на {label}."
+            log.info("[%s] %s", auth.uid, msg)
+            if log_tg:
+                audit_log_add(log_tg, "swap_success", f"new_stream={new_id}, old_stream={old_id}",
+                              "success", msg, user_name)
+            return True, msg, "success", new_id
+
+        # НЕУДАЧА -> АВТОМАТИЧЕСКИЙ ОТКАТ (ROLLBACK)
+        log.error("[%s] SAFE_SWAP НЕ УДАЛСЯ (reg_err=%s, actual=%s, want=%s). Запускаю Rollback!",
+                  auth.uid, reg_err, actual, new_id)
+
+        if old_id:
+            rollback_ok = False
+            last_rb_err = None
+            for attempt in range(1, 4):
+                try:
+                    log.warning("[%s] Rollback попытка %d/3: возвращаюсь в %s", auth.uid, attempt, old_id)
+                    register(auth, curriculum_id, old_id, event_type_id=eid)
+                    act_rb = subject_current_stream(auth, curriculum_id, icsid)
+                    cache_clear(f"{auth.uid}:")
+                    if act_rb == old_id:
+                        rollback_ok = True
+                        break
+                except Exception as rbe:
+                    last_rb_err = rbe
+                    log.warning("[%s] Rollback попытка %d упала (%s)", auth.uid, attempt, rbe)
+                time.sleep(0.6)
+
+            if rollback_ok:
+                msg = (f"Регистрация на {label} не прошла (место уже занято). "
+                       f"Бот БЕЗОПАСНО вернул вас в исходный поток.")
+                if log_tg:
+                    audit_log_add(log_tg, "rollback_success",
+                                  f"new_stream={new_id}, rollback_to={old_id}, error={reg_err}",
+                                  "rollback_ok", msg, user_name)
+                return False, msg, "rollback_ok", old_id
+            else:
+                msg = (f"❗️СРОЧНО: Не удалось записаться на {label} и не удалось вернуть "
+                       f"старый поток ({last_rb_err})! Срочно зайдите на du.narxoz.kz вручную!")
+                if log_tg:
+                    audit_log_add(log_tg, "rollback_failed",
+                                  f"new_stream={new_id}, failed_rollback_to={old_id}, error={last_rb_err}",
+                                  "rollback_fail", msg, user_name)
+                return False, msg, "rollback_fail", None
+
+        # Старого потока не было (первичная запись)
+        msg = f"Регистрация на {label} не удалась: {reg_err or 'сервер не подтвердил запись'}."
+        if log_tg:
+            audit_log_add(log_tg, "register_failed", f"new_stream={new_id}, error={reg_err}",
+                          "register_fail", msg, user_name)
+        return False, msg, "register_fail", None
+
+
+def grab_stream(auth, icsid, curriculum_id, new_id, old_id, label, tg_id=None, user_name=""):
+    """Обратная совместимость: обертка над safe_swap_stream."""
+    ok, msg, _code, _act = safe_swap_stream(auth, icsid, curriculum_id, new_id, old_id, label,
+                                            tg_id=tg_id, user_name=user_name)
+    return ok, msg
+
+
+# ============================================================
+# ADD / DROP СПЕЦИФИЧНЫЕ ХЕЛПЕРЫ
+# ============================================================
+
+def drop_subject(auth, icsid, curriculum_id=None, tg_id=None, user_name=""):
+    """Снятие / отказ от дисциплины в период Add/Drop."""
+    with auth.lock:
+        unselect(auth, icsid)
+        cache_clear(f"{auth.uid}:")
+        msg = "Дисциплина успешно снята (Drop)."
+        if tg_id:
+            audit_log_add(tg_id, "drop_subject", f"icsid={icsid}, curriculum={curriculum_id}",
+                          "success", msg, user_name)
+        return True, msg
+
+
+def fetch_add_drop_catalog(auth, curriculum_id):
+    """Каталог доступных дисциплин для добавления в период Add/Drop."""
+    try:
+        data = auth.call("GET", f"{BASE_URL}/api/individual-curriculums/{curriculum_id}/available-subjects")
+        if isinstance(data, list):
+            return data
+        return data.get("content") or []
+    except Exception as e:
+        log.debug("fetch_add_drop_catalog fallback: %s", e)
+        # Fallback: все доступные предметы из индивидуальных планов
+        return all_subjects(auth)
+

@@ -11,12 +11,13 @@ import urllib.request
 import uuid
 
 import config
-from config import (MAX_USERS_DEFAULT, STATE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
-                    WEBAPP_URL, fmt_dur, log, stkey)
-from db import (count_approved, load_targets, setting_get, setting_set, ticket_close,
-                ticket_count, ticket_create, ticket_get, ticket_open_count,
-                ticket_reply, tickets_all, tickets_user, user_get,
-                user_set_status, user_upsert_request, users_approved_ids, users_list)
+from config import (MAX_USERS_DEFAULT, ROLES, ROLE_DEFAULTS, STATE,
+                    TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, WEBAPP_URL, fmt_dur, log, stkey)
+from db import (audit_logs_list, count_approved, load_targets, notification_log_add,
+                setting_get, setting_set, ticket_close, ticket_count, ticket_create,
+                ticket_get, ticket_open_count, ticket_reply, tickets_all, tickets_user,
+                user_get, user_set_permissions, user_set_role, user_set_status,
+                user_upsert_request, users_approved_ids, users_list)
 from narxoz import ApiError, Auth, _request, drop_user_auth, get_auth_for
 from metrics import metrics_text
 
@@ -70,6 +71,11 @@ def notify_user(chat_id, text, dedup=True):
         _request("POST", f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                  json_body={"chat_id": str(chat_id), "text": text,
                             "disable_web_page_preview": True})
+        if chat_id:
+            try:
+                notification_log_add(chat_id, "telegram", "Уведомление", text)
+            except Exception:
+                pass
     except Exception as e:
         log.warning("notify_user %s: %s", chat_id, e)
 
@@ -139,13 +145,16 @@ def set_bot_commands():
         owner = common + [
             {"command": "users", "description": "Список пользователей"},
             {"command": "pending", "description": "Заявки на доступ"},
+            {"command": "role", "description": "Роль: /role <id> <role>"},
+            {"command": "roles", "description": "Статистика по ролям"},
+            {"command": "mode", "description": "Режим: /mode <reg|add_drop|cal>"},
+            {"command": "audit", "description": "Журнал аудита записей и откатов"},
             {"command": "approve", "description": "Одобрить: /approve <id>"},
             {"command": "block", "description": "Заблокировать: /block <id>"},
             {"command": "add", "description": "Вайтлист: /add @username"},
             {"command": "tickets", "description": "Обращения в поддержку"},
-            {"command": "tickets_open", "description": "Открытые обращения"},
             {"command": "reply", "description": "Ответить: /reply <id> <текст>"},
-            {"command": "broadcast", "description": "Рассылка всем пользователям"},
+            {"command": "broadcast", "description": "Рассылка: /broadcast <текст>"},
             {"command": "setmax", "description": "Лимит юзеров: /setmax <N>"},
             {"command": "stats", "description": "Статистика проверок"},
             {"command": "metrics", "description": "Нагрузка (CPU, RAM, RPS)"},
@@ -335,12 +344,77 @@ def admin_block(tg_id):
     return True, "заблокирован"
 
 
-def broadcast(text):
-    ids = set(users_approved_ids())
-    if config.OWNER_ID:
+def admin_set_role(tg_id, role):
+    role_norm = str(role).strip().lower()
+    if role_norm not in ROLES:
+        return False, f"Недопустимая роль. Доступные роли: {', '.join(ROLES.keys())}"
+    rec = user_get(tg_id)
+    if not rec:
+        return False, "Пользователь не найден"
+    user_set_role(tg_id, role_norm)
+    drop_user_auth(tg_id)
+    role_meta = ROLES.get(role_norm, {})
+    notify_user(tg_id, f"🎉 Вам назначена новая роль: {role_meta.get('badge', role_norm)} ({role_meta.get('title', '')}).\nОткройте /app для просмотра обновленных возможностей.")
+    return True, f"Роль {role_meta.get('badge', role_norm)} успешно установлена."
+
+
+def admin_set_perm(tg_id, perm_name, is_enabled):
+    rec = user_get(tg_id)
+    if not rec:
+        return False, "Пользователь не найден"
+    try:
+        perms = json.loads(rec.get("permissions") or "{}")
+    except Exception:
+        perms = {}
+    perms[perm_name] = bool(is_enabled)
+    user_set_permissions(tg_id, perms)
+    drop_user_auth(tg_id)
+    st_str = "включено" if is_enabled else "отключено"
+    notify_user(tg_id, f"⚙️ Администратор обновил ваше разрешение: {perm_name} ➡️ {st_str}.")
+    return True, f"Разрешение {perm_name}={is_enabled} сохранено."
+
+
+def roles_summary_text():
+    users = users_list()
+    by_role = {}
+    for u in users:
+        r = u.get("role") or "student"
+        by_role[r] = by_role.get(r, 0) + 1
+    lines = ["👥 Распределение пользователей по ролям:\n"]
+    for r_key, r_meta in ROLES.items():
+        cnt = by_role.get(r_key, 0)
+        lines.append(f"• {r_meta['badge']} ({r_meta['title']}): {cnt} чел.")
+    lines.append(f"\nВсего в базе: {len(users)} чел.")
+    lines.append("Назначить роль: /role <id> <название_роли>")
+    return "\n".join(lines)
+
+
+def audit_summary_text():
+    logs, total = audit_logs_list(limit=12)
+    if not logs:
+        return "Журнал аудита операций пуст."
+    lines = [f"🛡 Журнал безопасных операций и откатов (всего {total}):\n"]
+    for l in logs:
+        st_icon = "✅" if l["status"] == "success" else ("🛡" if l["status"] == "rollback_ok" else "🚨")
+        u_info = f"ID:{l['tg_id']}" + (f" (@{l['user_name']})" if l.get("user_name") else "")
+        t_str = time.strftime("%H:%M:%S", time.localtime(l["created_at"]))
+        lines.append(f"{st_icon} [{t_str}] {l['action']} · {u_info}")
+        lines.append(f"  {l.get('message') or l.get('details') or ''}")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def broadcast(text, role_filter=None):
+    all_users = users_list()
+    ids = set()
+    for u in all_users:
+        if u.get("status") == "approved":
+            if not role_filter or (u.get("role") or "student") == role_filter:
+                ids.add(u["tg_id"])
+    if config.OWNER_ID and (not role_filter or role_filter in ("owner", "admin")):
         ids.add(int(config.OWNER_ID))
     for uid in ids:
-        notify_user(uid, f"[Объявление]\n{text}", dedup=False)
+        notify_user(uid, f"📢 [Объявление]\n{text}", dedup=False)
     return len(ids)
 
 
@@ -400,7 +474,8 @@ def users_text(only_pending=False):
     for u in us:
         who = u.get("name") or u.get("username") or str(u["tg_id"])
         uname = f" (@{u['username']})" if u.get("username") else ""
-        lines.append(f"• {who}{uname} [ID: {u['tg_id']}] — {u['status']}")
+        role_b = ROLES.get(u.get("role") or "student", {}).get("badge", "🎓 Студент")
+        lines.append(f"• {who}{uname} [{role_b}] [ID: {u['tg_id']}] — {u['status']}")
     if only_pending:
         lines.append("\nОдобрить: /approve <id>")
     return "\n".join(lines)
@@ -410,8 +485,11 @@ def status_text():
     up = time.time() - STATE["start_time"]
     approved = count_approved()
     max_u = setting_get("max_users", MAX_USERS_DEFAULT)
+    mode = setting_get("system_mode", "registration")
+    mode_titles = {"registration": "Регистрация потоков", "add_drop": "Период Add/Drop", "calendar_only": "Календарь (только просмотр)", "maintenance": "Техобслуживание"}
     lines = [
         "Статус системы:",
+        f"Режим: {mode_titles.get(mode, mode)}",
         f"Аптайм: {fmt_dur(up)}",
         f"Проверок: {STATE['checks']}",
         f"Пользователи: {approved} из {max_u} одобрено",
@@ -421,10 +499,10 @@ def status_text():
     if targets:
         lines.append(f"\nСлежки владельца ({len(targets)}):")
         for t in targets:
-            mode = "авто" if t.get("auto_register") else "увед"
+            mode_t = "авто" if t.get("auto_register") else "увед"
             st = STATE["target_status"].get(stkey(config.OWNER_ID, t.get("id")), "—")
             name = t.get("stream_code") or t.get("name") or "—"
-            lines.append(f"• {name} [{mode}]: {st}")
+            lines.append(f"• {name} [{mode_t}]: {st}")
     if STATE["last_error"]:
         lines.append(f"\nПоследняя ошибка: {STATE['last_error']}")
     return "\n".join(lines)
@@ -450,10 +528,27 @@ def user_status_text(tg_id, status):
     if status == "none":
         return "Нет доступа. Зарегистрируйтесь через /login или откройте /app."
     
+    rec = user_get(tg_id)
+    role = rec.get("role") or "student" if rec else "student"
+    role_meta = ROLES.get(role, {})
+    mode = setting_get("system_mode", "registration")
+
     ts = load_targets(tg_id)
+    lines = [
+        f"Доступ активен · Роль: {role_meta.get('badge', role)} ({role_meta.get('title', '')})",
+        f"Режим системы: {'Add/Drop' if mode == 'add_drop' else 'Регистрация'}"
+    ]
     if not ts:
-        return "Доступ активен. Активных слежек нет (добавьте потоки в /app)."
-    lines = [f"Доступ активен. Слежек: {len(ts)}:"]
+        lines.append("\nАктивных слежек нет (выберите потоки в /app).")
+        return "\n".join(lines)
+    lines.append(f"\nСлежек: {len(ts)}:")
+    for t in ts:
+        status_code = STATE["target_status"].get(stkey(tg_id, t.get("id")), "ожидание проверки")
+        name = t.get("stream_code") or t.get("name") or "—"
+        mode_t = "авто-запись (Rollback Shield)" if t.get("auto_register") else "уведомление"
+        enabled_str = "вкл" if t.get("enabled") else "выкл"
+        lines.append(f"• {name} [{mode_t}, {enabled_str}]: {status_code}")
+    return "\n".join(lines)
     for t in ts:
         status_code = STATE["target_status"].get(stkey(tg_id, t.get("id")), "ожидание проверки")
         name = t.get("stream_code") or t.get("name") or "—"
@@ -882,6 +977,53 @@ def _handle_update(upd):
         notify(stats_text())
     elif cmd in ("metrics", "server"):
         notify(metrics_text())
+    elif cmd == "roles":
+        notify(roles_summary_text())
+    elif cmd == "role":
+        parts = arg.split()
+        if len(parts) < 2 or not parts[0].isdigit():
+            notify("Использование: /role <tg_id> <role>\nДоступные роли: " + ", ".join(ROLES.keys()))
+        else:
+            ok, msg = admin_set_role(parts[0], parts[1])
+            notify(f"{'✅' if ok else '⚠️'} {msg}")
+    elif cmd in ("perm", "setperm"):
+        parts = arg.split()
+        if len(parts) < 3 or not parts[0].isdigit():
+            notify("Использование: /perm <tg_id> <permission_name> <1|0>\nПример: /perm 123456 can_autoreg 1")
+        else:
+            ok, msg = admin_set_perm(parts[0], parts[1], parts[2] in ("1", "true", "yes", "on"))
+            notify(f"{'✅' if ok else '⚠️'} {msg}")
+    elif cmd in ("mode", "regmode"):
+        m = arg.strip().lower()
+        valid = {"reg": "registration", "registration": "registration",
+                 "add_drop": "add_drop", "adddrop": "add_drop",
+                 "cal": "calendar_only", "calendar": "calendar_only",
+                 "maint": "maintenance", "maintenance": "maintenance"}
+        if m in valid:
+            new_mode = valid[m]
+            setting_set("system_mode", new_mode)
+            if new_mode == "calendar_only":
+                config.REG_CLOSED = True
+                setting_set("reg_closed", "1")
+            else:
+                config.REG_CLOSED = False
+                setting_set("reg_closed", "0")
+            notify(f"✅ Глобальный режим системы изменен на: {new_mode}")
+        else:
+            cur_m = setting_get("system_mode", "registration")
+            notify(f"Текущий режим системы: {cur_m}\nИспользование: /mode <reg | add_drop | cal | maint>")
+    elif cmd in ("audit", "rollbacks"):
+        notify(audit_summary_text())
+    elif cmd in ("adddrop", "add_drop"):
+        cur_m = setting_get("system_mode", "registration")
+        ad_eid = setting_get("add_drop_event_type_id", config.ADD_DROP_EVENT_TYPE_ID)
+        notify(
+            "📚 Статус Add/Drop периода:\n"
+            f"• Режим системы: {cur_m}\n"
+            f"• Event ID для Add/Drop: {ad_eid}\n"
+            f"• Safe Swap (защитный откат): активен ✅\n\n"
+            "Переключить режим: /mode add_drop (или /mode reg)"
+        )
     elif cmd in ("logs", "log", "journal"):
         lvl = arg.strip().upper()
         if lvl in ("ERR", "ERROR", "ERRORS"):
@@ -935,7 +1077,14 @@ def _handle_update(upd):
                 notify(f"Ответ на обращение #{tid} отправлен пользователю {t_rec.get('user_name') or t_rec.get('tg_id')}.")
                 STATE.pop("admin_reply_ticket", None)
     elif cmd == "broadcast":
-        notify(f"Отправлено {broadcast(arg)} пользователям." if arg else "Использование: /broadcast <текст>")
+        if not arg:
+            notify("Использование: /broadcast <текст> или /broadcast:vip <текст>")
+        elif arg.startswith("role:"):
+            r_part, _, text_part = arg[5:].partition(" ")
+            n = broadcast(text_part.strip(), role_filter=r_part.strip().lower())
+            notify(f"Рассылка отправлена {n} пользователям роли '{r_part}'.")
+        else:
+            notify(f"Отправлено {broadcast(arg)} пользователям.")
     elif cmd == "setmax":
         if arg.isdigit():
             setting_set("max_users", arg)
@@ -957,22 +1106,27 @@ def _handle_update(upd):
     elif cmd == "help":
         notify(
             "Команды пользователя:\n"
-            "/app — открыть панель управления\n"
-            "/my — записанные предметы и потоки\n"
-            "/schedule — расписание на сегодня\n"
+            "/app — открыть панель управления (мини-апп)\n"
+            "/my — мои записанные предметы и потоки\n"
+            "/schedule — расписание занятий на сегодня\n"
             "/week — расписание на неделю\n"
             "/targets — активные слежки и цепочки\n"
             "/login — вход через du.narxoz.kz\n"
-            "/status — статус системы и слежек\n"
+            "/status — статус системы, роли и слежек\n"
             "/support <текст> — написать в поддержку\n\n"
             "Команды администратора:\n"
             "/users — список всех пользователей\n"
             "/pending — заявки на доступ\n"
+            "/role <id> <role> — назначить роль (owner/admin/vip/student/support/restricted)\n"
+            "/roles — статистика пользователей по ролям\n"
+            "/perm <id> <perm> <1|0> — настроить персональные права\n"
+            "/mode <reg|add_drop|cal> — режим работы бота\n"
+            "/audit — аудит авто-записей и откатов (Safe Rollback)\n"
+            "/adddrop — статус Add/Drop и Event ID\n"
             "/approve <id> — одобрить доступ\n"
             "/block <id> — заблокировать\n"
             "/add @username — добавить в вайтлист\n"
             "/tickets — все обращения в поддержку\n"
-            "/tickets_open — только открытые тикеты\n"
             "/reply <id> <текст> — ответить пользователю\n"
             "/broadcast <текст> — рассылка всем\n"
             "/setmax <N> — лимит пользователей\n"

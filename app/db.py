@@ -41,6 +41,46 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_tickets_tg ON support_tickets(tg_id);
     CREATE INDEX IF NOT EXISTS idx_tickets_status ON support_tickets(status);
     """,
+    # v3 — роли, пермишены, журнал аудита и уведомлений, Add/Drop каталог
+    """
+    CREATE TABLE IF NOT EXISTS audit_logs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tg_id INTEGER,
+        user_name TEXT,
+        action TEXT NOT NULL,
+        details TEXT,
+        status TEXT NOT NULL,
+        message TEXT,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_tg ON audit_logs(tg_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
+    CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+
+    CREATE TABLE IF NOT EXISTS notification_logs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tg_id INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT,
+        message TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'sent',
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_notif_tg ON notification_logs(tg_id);
+    CREATE INDEX IF NOT EXISTS idx_notif_created ON notification_logs(created_at);
+
+    CREATE TABLE IF NOT EXISTS add_drop_catalog(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        curriculum_id TEXT NOT NULL,
+        subject_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        credits INTEGER DEFAULT 0,
+        department TEXT DEFAULT '',
+        data TEXT DEFAULT '{}',
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ad_cur ON add_drop_catalog(curriculum_id);
+    """
 ]
 
 
@@ -50,6 +90,19 @@ def _db():
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
     return conn
+
+
+def _ensure_user_columns(conn):
+    """Проверяет наличие колонок role и permissions в таблице users."""
+    try:
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
+        if "role" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'student'")
+        if "permissions" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN permissions TEXT DEFAULT '{}'")
+        conn.commit()
+    except Exception as e:
+        log.warning("ensure_user_columns: %s", e)
 
 
 def migrate():
@@ -62,6 +115,7 @@ def migrate():
                 conn.execute(f"PRAGMA user_version={i + 1}")
                 conn.commit()
                 log.info("DB миграция -> v%d", i + 1)
+            _ensure_user_columns(conn)
         finally:
             conn.close()
 
@@ -93,7 +147,12 @@ def user_get(tg_id):
         conn = _db()
         try:
             row = conn.execute("SELECT * FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
-            return dict(row) if row else None
+            if not row:
+                return None
+            d = dict(row)
+            d.setdefault("role", "student")
+            d.setdefault("permissions", "{}")
+            return d
         finally:
             conn.close()
 
@@ -102,15 +161,16 @@ def user_upsert_request(tg_id, username, name, narxoz_username, pwd_enc):
     with _db_lock:
         conn = _db()
         try:
-            ex = conn.execute("SELECT tg_id FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
+            _ensure_user_columns(conn)
+            ex = conn.execute("SELECT tg_id, role, permissions FROM users WHERE tg_id=?", (int(tg_id),)).fetchone()
             if ex:
                 conn.execute("UPDATE users SET username=?,name=?,narxoz_username=?,"
                              "narxoz_password_enc=? WHERE tg_id=?",
                              (username, name, narxoz_username, pwd_enc, int(tg_id)))
             else:
                 conn.execute("INSERT INTO users(tg_id,username,name,narxoz_username,"
-                             "narxoz_password_enc,status,created_at) "
-                             "VALUES(?,?,?,?,?,'pending',?)",
+                             "narxoz_password_enc,status,role,permissions,created_at) "
+                             "VALUES(?,?,?,?,?,'pending','student','{}',?)",
                              (int(tg_id), username, name, narxoz_username, pwd_enc,
                               int(time.time())))
             conn.commit()
@@ -131,12 +191,38 @@ def user_set_status(tg_id, status):
             conn.close()
 
 
+def user_set_role(tg_id, role):
+    with _db_lock:
+        conn = _db()
+        try:
+            _ensure_user_columns(conn)
+            conn.execute("UPDATE users SET role=? WHERE tg_id=?", (str(role).strip().lower(), int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def user_set_permissions(tg_id, permissions):
+    perms_str = json.dumps(permissions) if isinstance(permissions, dict) else str(permissions)
+    with _db_lock:
+        conn = _db()
+        try:
+            _ensure_user_columns(conn)
+            conn.execute("UPDATE users SET permissions=? WHERE tg_id=?", (perms_str, int(tg_id)))
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def user_delete(tg_id):
     with _db_lock:
         conn = _db()
         try:
             conn.execute("DELETE FROM users WHERE tg_id=?", (int(tg_id),))
             conn.execute("DELETE FROM targets WHERE tg_id=?", (int(tg_id),))
+            conn.execute("DELETE FROM support_tickets WHERE tg_id=?", (int(tg_id),))
+            conn.execute("DELETE FROM audit_logs WHERE tg_id=?", (int(tg_id),))
+            conn.execute("DELETE FROM notification_logs WHERE tg_id=?", (int(tg_id),))
             conn.commit()
         finally:
             conn.close()
@@ -146,9 +232,40 @@ def users_list():
     with _db_lock:
         conn = _db()
         try:
+            _ensure_user_columns(conn)
             return [dict(r) for r in
-                    conn.execute("SELECT tg_id,username,name,status,created_at,approved_at "
+                    conn.execute("SELECT tg_id,username,name,narxoz_username,status,role,permissions,created_at,approved_at "
                                  "FROM users ORDER BY created_at DESC").fetchall()]
+        finally:
+            conn.close()
+
+
+def paginated_users(limit=20, offset=0, status=None, role=None, search=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            _ensure_user_columns(conn)
+            conds = []
+            params = []
+            if status:
+                conds.append("status=?")
+                params.append(status)
+            if role:
+                conds.append("role=?")
+                params.append(role)
+            if search:
+                s = f"%{search.strip().lower()}%"
+                conds.append("(LOWER(name) LIKE ? OR LOWER(username) LIKE ? OR LOWER(narxoz_username) LIKE ? OR CAST(tg_id AS TEXT) LIKE ?)")
+                params.extend([s, s, s, s])
+            
+            where = f"WHERE {' AND '.join(conds)}" if conds else ""
+            
+            count_row = conn.execute(f"SELECT COUNT(*) c FROM users {where}", params).fetchone()
+            total = count_row["c"] if count_row else 0
+            
+            query = f"SELECT tg_id,username,name,narxoz_username,status,role,permissions,created_at,approved_at FROM users {where} ORDER BY created_at DESC LIMIT ? OFFSET ?"
+            rows = conn.execute(query, params + [int(limit), int(offset)]).fetchall()
+            return [dict(r) for r in rows], total
         finally:
             conn.close()
 
@@ -186,6 +303,21 @@ def load_targets(tg_id):
             conn.close()
 
 
+def paginated_targets(tg_id, limit=10, offset=0, filter_mode=None):
+    all_t = load_targets(tg_id)
+    if filter_mode == "active":
+        all_t = [t for t in all_t if t.get("enabled")]
+    elif filter_mode == "paused":
+        all_t = [t for t in all_t if not t.get("enabled")]
+    elif filter_mode == "autoreg":
+        all_t = [t for t in all_t if t.get("auto_register")]
+    elif filter_mode == "notify":
+        all_t = [t for t in all_t if not t.get("auto_register")]
+    
+    total = len(all_t)
+    return all_t[offset:offset + limit], total
+
+
 def upsert_target(tg_id, target):
     with _db_lock:
         conn = _db()
@@ -203,7 +335,7 @@ def set_target_field(tg_id, tid, **fields):
         conn = _db()
         try:
             row = conn.execute("SELECT data FROM targets WHERE id=? AND tg_id=?",
-                               (tid, int(tg_id))).fetchone()
+                                (tid, int(tg_id))).fetchone()
             if not row:
                 return
             t = json.loads(row["data"])
@@ -239,7 +371,7 @@ def backup(keep=BACKUP_KEEP):
     stamp = time.strftime("bot-%Y%m%d-%H%M%S")
     dst = BACKUP_DIR / f"{stamp}.db"
     n = 1
-    while dst.exists():          # два бэкапа в одну секунду не должны затирать друг друга
+    while dst.exists():
         n += 1
         dst = BACKUP_DIR / f"{stamp}-{n}.db"
     with _db_lock:
@@ -263,8 +395,7 @@ def backup(keep=BACKUP_KEEP):
 
 
 # ============================================================
-# Секреты внешних сервисов на юзера (готово под Canvas: cred(uid, "canvas")).
-# Живёт в settings — отдельная таблица и миграция не нужны.
+# Секреты внешних сервисов на юзера
 # ============================================================
 
 def cred_get(tg_id, service):
@@ -306,7 +437,6 @@ def ticket_get(ticket_id):
 
 
 def ticket_count(tg_id):
-    """Общее количество тикетов, созданных данным пользователем."""
     with _db_lock:
         conn = _db()
         try:
@@ -317,42 +447,61 @@ def ticket_count(tg_id):
             conn.close()
 
 
-def tickets_user(tg_id, limit=50):
-    """Список тикетов пользователя, от новых к старым."""
+def tickets_user(tg_id, limit=50, offset=0):
     with _db_lock:
         conn = _db()
         try:
             rows = conn.execute(
-                "SELECT * FROM support_tickets WHERE tg_id=? ORDER BY id DESC LIMIT ?",
-                (int(tg_id), limit)
+                "SELECT * FROM support_tickets WHERE tg_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (int(tg_id), limit, offset)
             ).fetchall()
             return [dict(r) for r in rows]
         finally:
             conn.close()
 
 
-def tickets_all(status=None, limit=100):
-    """Список тикетов для администратора."""
+def tickets_all(status=None, limit=50, offset=0):
     with _db_lock:
         conn = _db()
         try:
             if status:
                 rows = conn.execute(
-                    "SELECT * FROM support_tickets WHERE status=? ORDER BY id DESC LIMIT ?",
-                    (status, limit)
+                    "SELECT * FROM support_tickets WHERE status=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (status, limit, offset)
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM support_tickets ORDER BY id DESC LIMIT ?",
-                    (limit,)
+                    "SELECT * FROM support_tickets ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (limit, offset)
                 ).fetchall()
             return [dict(r) for r in rows]
         finally:
             conn.close()
 
 
+def paginated_tickets(limit=20, offset=0, status=None, tg_id=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            conds = []
+            params = []
+            if status:
+                conds.append("status=?")
+                params.append(status)
+            if tg_id:
+                conds.append("tg_id=?")
+                params.append(int(tg_id))
+            where = f"WHERE {' AND '.join(conds)}" if conds else ""
+            c_row = conn.execute(f"SELECT COUNT(*) c FROM support_tickets {where}", params).fetchone()
+            total = c_row["c"] if c_row else 0
+            rows = conn.execute(f"SELECT * FROM support_tickets {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                                params + [int(limit), int(offset)]).fetchall()
+            return [dict(r) for r in rows], total
+        finally:
+            conn.close()
+
+
 def ticket_reply(ticket_id, reply_text):
-    """Сохранить ответ администратора на тикет."""
     with _db_lock:
         conn = _db()
         try:
@@ -368,7 +517,6 @@ def ticket_reply(ticket_id, reply_text):
 
 
 def ticket_close(ticket_id):
-    """Закрыть тикет."""
     with _db_lock:
         conn = _db()
         try:
@@ -381,7 +529,6 @@ def ticket_close(ticket_id):
 
 
 def ticket_open_count():
-    """Количество неотвеченных тикетов."""
     with _db_lock:
         conn = _db()
         try:
@@ -389,4 +536,81 @@ def ticket_open_count():
             return row["c"] if row else 0
         finally:
             conn.close()
+
+
+# ============================================================
+# АУДИТ ОПЕРАЦИЙ (AUDIT LOGS) — Регистрации, Свопы, Откаты (Rollbacks)
+# ============================================================
+
+def audit_log_add(tg_id, action, details="", status="success", message="", user_name=""):
+    with _db_lock:
+        conn = _db()
+        try:
+            cur = conn.execute(
+                "INSERT INTO audit_logs(tg_id, user_name, action, details, status, message, created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (int(tg_id) if tg_id else None, user_name or "", str(action), str(details),
+                 str(status), str(message), int(time.time()))
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+
+def audit_logs_list(limit=50, offset=0, action=None, tg_id=None):
+    with _db_lock:
+        conn = _db()
+        try:
+            conds = []
+            params = []
+            if action:
+                conds.append("action=?")
+                params.append(action)
+            if tg_id:
+                conds.append("tg_id=?")
+                params.append(int(tg_id))
+            where = f"WHERE {' AND '.join(conds)}" if conds else ""
+            c_row = conn.execute(f"SELECT COUNT(*) c FROM audit_logs {where}", params).fetchone()
+            total = c_row["c"] if c_row else 0
+            rows = conn.execute(f"SELECT * FROM audit_logs {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                                params + [int(limit), int(offset)]).fetchall()
+            return [dict(r) for r in rows], total
+        finally:
+            conn.close()
+
+
+# ============================================================
+# ЖУРНАЛ УВЕДОМЛЕНИЙ (NOTIFICATION LOGS)
+# ============================================================
+
+def notification_log_add(tg_id, ntype, title, message, status="sent"):
+    with _db_lock:
+        conn = _db()
+        try:
+            cur = conn.execute(
+                "INSERT INTO notification_logs(tg_id, type, title, message, status, created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (int(tg_id), str(ntype), str(title or ""), str(message), str(status), int(time.time()))
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+
+def notifications_user(tg_id, limit=20, offset=0):
+    with _db_lock:
+        conn = _db()
+        try:
+            c_row = conn.execute("SELECT COUNT(*) c FROM notification_logs WHERE tg_id=?", (int(tg_id),)).fetchone()
+            total = c_row["c"] if c_row else 0
+            rows = conn.execute(
+                "SELECT * FROM notification_logs WHERE tg_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (int(tg_id), int(limit), int(offset))
+            ).fetchall()
+            return [dict(r) for r in rows], total
+        finally:
+            conn.close()
+
 

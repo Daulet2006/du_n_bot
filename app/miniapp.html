@@ -3,15 +3,16 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Narxoz — Потоки и Расписание</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <title>Narxoz Stream — Потоки, Расписание и Add/Drop</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    /* ===== CSS ДИЗАЙН-СИСТЕМА: ЧИСТЫЙ МИНИМАЛИЗМ И БЫСТРАЯ РАБОТА ===== */
+    /* ===== CSS ДИЗАЙН-СИСТЕМА: ПРЕМИУМ ГЛАССМОРФИЗМ, 100% МОБИЛЬНЫЙ КОМФОРТ ===== */
     :root {
       --bg: #f8fafc;
       --surface: #ffffff;
       --surface-2: #f1f5f9;
+      --surface-3: #e2e8f0;
       --elev: #ffffff;
       --text: #0f172a;
       --text-2: #475569;
@@ -19,17 +20,24 @@
       --line: rgba(15, 23, 42, 0.08);
       --accent: #4f46e5;
       --accent-2: #6366f1;
-      --accent-weak: rgba(79, 70, 229, 0.08);
+      --accent-weak: rgba(79, 70, 229, 0.09);
       --btn-text: #ffffff;
       --success: #10b981;
+      --success-weak: rgba(16, 185, 129, 0.12);
       --danger: #ef4444;
+      --danger-weak: rgba(239, 68, 68, 0.12);
       --warning: #f59e0b;
+      --warning-weak: rgba(245, 158, 11, 0.12);
       --info: #0ea5e9;
+      --info-weak: rgba(14, 165, 233, 0.12);
+      --vip: #f59e0b;
+      --vip-weak: rgba(245, 158, 11, 0.15);
       --r-sm: 10px;
       --r: 14px;
       --r-lg: 20px;
       --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
-      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 20px 40px rgba(15, 23, 42, 0.14);
     }
 
     @media (prefers-color-scheme: dark) {
@@ -37,6 +45,7 @@
         --bg: #090d16;
         --surface: #111726;
         --surface-2: #161e33;
+        --surface-3: #1f2942;
         --elev: #1c2640;
         --text: #f8fafc;
         --text-2: #94a3b8;
@@ -44,9 +53,10 @@
         --line: rgba(255, 255, 255, 0.08);
         --accent: #6366f1;
         --accent-2: #818cf8;
-        --accent-weak: rgba(99, 102, 241, 0.15);
+        --accent-weak: rgba(99, 102, 241, 0.16);
         --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
-        --shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        --shadow: 0 8px 25px rgba(0, 0, 0, 0.45);
+        --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.65);
       }
     }
 
@@ -54,6 +64,7 @@
       --bg: #090d16;
       --surface: #111726;
       --surface-2: #161e33;
+      --surface-3: #1f2942;
       --elev: #1c2640;
       --text: #f8fafc;
       --text-2: #94a3b8;
@@ -61,9 +72,10 @@
       --line: rgba(255, 255, 255, 0.08);
       --accent: #6366f1;
       --accent-2: #818cf8;
-      --accent-weak: rgba(99, 102, 241, 0.15);
+      --accent-weak: rgba(99, 102, 241, 0.16);
       --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
-      --shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+      --shadow: 0 8px 25px rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.65);
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -73,7 +85,8 @@
       font: 14.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 80px;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
       -webkit-font-smoothing: antialiased;
     }
 
@@ -107,12 +120,16 @@
       align-items: center;
       justify-content: space-between;
       padding: 16px 16px 8px;
+      gap: 8px;
     }
     .page-head h1 {
       margin: 0;
       font-size: 20px;
-      font-weight: 800;
+      font-weight: 850;
       letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .guide-btn {
       display: inline-flex;
@@ -126,7 +143,10 @@
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      transition: all .15s;
     }
+    .guide-btn:active { transform: scale(0.96); }
 
     main { padding: 8px 16px 30px; }
 
@@ -138,7 +158,7 @@
       padding: 14px 16px;
       margin-bottom: 12px;
       box-shadow: var(--shadow-sm);
-      transition: border-color 0.2s, box-shadow 0.2s;
+      transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
     }
     .card-off { opacity: 0.65; }
     .row {
@@ -161,7 +181,7 @@
     /* Статистические плашки (Tiles) */
     .tiles {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
       gap: 10px;
       margin-bottom: 14px;
     }
@@ -173,7 +193,7 @@
       box-shadow: var(--shadow-sm);
     }
     .tile .k {
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
       color: var(--text-2);
       text-transform: uppercase;
@@ -183,7 +203,7 @@
       gap: 5px;
     }
     .tile .v {
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 850;
       color: var(--text);
       margin-top: 4px;
@@ -217,9 +237,14 @@
       border-color: var(--line);
     }
     .act.danger {
-      background: rgba(239, 68, 68, 0.1);
+      background: var(--danger-weak);
       color: var(--danger);
-      border-color: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.25);
+    }
+    .act.success {
+      background: var(--success-weak);
+      color: var(--success);
+      border-color: rgba(16, 185, 129, 0.25);
     }
     .btn-sm {
       padding: 6px 12px;
@@ -241,16 +266,18 @@
       padding: 3px 8px;
       border-radius: 6px;
       font-size: 11.5px;
-      font-weight: 700;
+      font-weight: 750;
       letter-spacing: 0.01em;
+      white-space: nowrap;
     }
-    .b-blue { background: rgba(14, 165, 233, 0.12); color: var(--info); }
-    .b-green { background: rgba(16, 185, 129, 0.12); color: var(--success); }
-    .b-amber { background: rgba(245, 158, 11, 0.12); color: var(--warning); }
-    .b-red { background: rgba(239, 68, 68, 0.12); color: var(--danger); }
+    .b-blue { background: var(--info-weak); color: var(--info); }
+    .b-green { background: var(--success-weak); color: var(--success); }
+    .b-amber { background: var(--warning-weak); color: var(--warning); }
+    .b-red { background: var(--danger-weak); color: var(--danger); }
     .b-violet { background: var(--accent-weak); color: var(--accent); }
+    .b-gold { background: var(--vip-weak); color: var(--vip); border: 1px solid rgba(245, 158, 11, 0.3); }
 
-    /* Переключатели режимов */
+    /* Переключатели режимов (Pills) */
     .modes {
       display: flex;
       gap: 6px;
@@ -259,6 +286,7 @@
       border-radius: var(--r-sm);
       border: 1px solid var(--line);
       margin-bottom: 12px;
+      overflow-x: auto;
     }
     .modes .act {
       flex: 1;
@@ -266,6 +294,7 @@
       border-radius: 8px;
       font-size: 12.5px;
       border: none;
+      white-space: nowrap;
     }
 
     /* Свитч (Toggle) */
@@ -293,6 +322,20 @@
     }
     input:checked + .slider { background: var(--accent); border-color: var(--accent); }
     input:checked + .slider:before { transform: translateX(18px); }
+
+    /* Пагинация */
+    .pag-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 12.5px;
+      color: var(--text-2);
+    }
+    .pag-btns { display: flex; gap: 6px; }
 
     /* Календарь и сетка недели */
     .cal-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 8px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); }
@@ -371,30 +414,45 @@
       bottom: 0;
       left: 0;
       right: 0;
-      height: 64px;
+      height: calc(60px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       background: var(--surface);
       border-top: 1px solid var(--line);
       display: flex;
       align-items: center;
       justify-content: space-around;
       z-index: 90;
-      box-shadow: 0 -4px 16px rgba(0,0,0,0.04);
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.06);
     }
     .bn-item {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 3px;
       border: none;
       background: none;
       color: var(--text-2);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 6px 12px;
+      padding: 4px 8px;
       cursor: pointer;
+      position: relative;
     }
-    .bn-item.active { color: var(--accent); font-weight: 750; }
+    .bn-item.active { color: var(--accent); font-weight: 800; }
+    .bn-badge {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      background: var(--danger);
+      color: white;
+      font-size: 9px;
+      font-weight: 800;
+      border-radius: 10px;
+      padding: 1px 4px;
+      min-width: 14px;
+      text-align: center;
+    }
 
     /* Сайдбар для десктопа */
     @media (min-width: 860px) {
@@ -447,32 +505,34 @@
     }
 
     /* Модальные окна */
-    .modal-bg {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.5);
-      backdrop-filter: blur(4px);
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       display: flex; align-items: flex-end; justify-content: center;
-      z-index: 100;
+      z-index: 1000; opacity: 0; pointer-events: none;
+      transition: opacity .2s ease;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     @media(min-width: 600px) {
-      .modal-bg { align-items: center; }
+      .modal-backdrop { align-items: center; padding: 16px; }
     }
-    .modal {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--r-lg) var(--r-lg) 0 0;
-      padding: 20px;
-      width: 100%;
-      max-width: 540px;
-      max-height: 85vh;
-      overflow-y: auto;
-      box-shadow: var(--shadow);
+    .modal-backdrop.show { opacity: 1; pointer-events: auto; }
+    .modal-box {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--r-lg) var(--r-lg) 0 0; max-width: 560px; width: 100%;
+      max-height: 88vh; overflow-y: auto; padding: 20px;
+      box-shadow: var(--shadow-lg);
+      transform: translateY(20px); transition: transform .2s cubic-bezier(0.16, 1, 0.3, 1);
     }
     @media(min-width: 600px) {
-      .modal { border-radius: var(--r-lg); }
+      .modal-box { border-radius: var(--r-lg); transform: scale(0.95); }
+    }
+    .modal-backdrop.show .modal-box { transform: translateY(0); }
+    @media(min-width: 600px) {
+      .modal-backdrop.show .modal-box { transform: scale(1); }
     }
     .modal-handle {
-      width: 36px; height: 4px; background: var(--line);
+      width: 40px; height: 4px; background: var(--line);
       border-radius: 4px; margin: 0 auto 16px;
     }
 
@@ -488,52 +548,49 @@
       font-size: 14px;
       width: 100%;
       outline: none;
+      transition: border-color 0.15s;
     }
-    input:focus, textarea:focus { border-color: var(--accent); }
+    input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 
     /* Вспомогательные элементы */
-    .empty { text-align: center; padding: 40px 16px; color: var(--text-2); font-size: 13.5px; }
-    /* Вспомогательные элементы */
-    .empty { text-align: center; padding: 40px 16px; color: var(--text-2); font-size: 13.5px; }
+    .empty { text-align: center; padding: 36px 16px; color: var(--text-2); font-size: 13.5px; }
     .toast {
-      position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%) translateY(20px);
-      background: var(--surface-2); color: var(--text-1); border: 1.5px solid var(--line);
-      padding: 10px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
-      box-shadow: 0 10px 35px rgba(0,0,0,0.55); z-index: 10000;
+      position: fixed; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface-2); color: var(--text); border: 1.5px solid var(--line);
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 650;
+      box-shadow: 0 10px 35px rgba(0,0,0,0.4); z-index: 10000;
       opacity: 0; pointer-events: none; transition: .25s cubic-bezier(0.16, 1, 0.3, 1);
-      display: flex; align-items: center; max-width: 90vw; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      display: flex; align-items: center; max-width: 92vw; backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; pointer-events: auto; }
     .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: sp .6s linear infinite; }
     @keyframes sp { to { transform: rotate(360deg); } }
 
-    /* Модальные окна */
-    .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      display: flex; align-items: center; justify-content: center;
-      padding: 16px; z-index: 9999; opacity: 0; pointer-events: none;
-      transition: opacity .2s ease;
-    }
-    .modal-backdrop.show { opacity: 1; pointer-events: auto; }
-    .modal-box {
-      background: var(--surface); border: 1px solid var(--line);
-      border-radius: var(--r-md); max-width: 520px; width: 100%;
-      max-height: 88vh; overflow-y: auto; padding: 20px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.7);
-      transform: scale(0.95); transition: transform .2s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .modal-backdrop.show .modal-box { transform: scale(1); }
-
     /* Таблицы */
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
     th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
-    th { color: var(--text-2); font-size: 11.5px; font-weight: 750; text-transform: uppercase; }
+    th { color: var(--text-2); font-size: 11px; font-weight: 750; text-transform: uppercase; }
 
     /* Сабтабы админки */
-    .subtabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
-    .subtab { padding: 8px 14px; border: none; background: none; color: var(--text-2); font-weight: 700; font-size: 13px; cursor: pointer; border-radius: 8px; }
+    .subtabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; border-bottom: 1px solid var(--line); padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+    .subtab { padding: 8px 14px; border: none; background: none; color: var(--text-2); font-weight: 700; font-size: 13px; cursor: pointer; border-radius: 8px; white-space: nowrap; }
     .subtab.active { background: var(--accent-weak); color: var(--accent); }
+
+    /* Safe Swap Shield Badge & Card */
+    .shield-box {
+      border: 1px solid var(--success);
+      background: var(--success-weak);
+      border-radius: var(--r-sm);
+      padding: 10px 12px;
+      margin: 10px 0;
+      font-size: 12.5px;
+      line-height: 1.4;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
   </style>
 </head>
 
@@ -553,9 +610,8 @@
     <div class="content">
       <div class="page-head">
         <h1 id="page-title">Narxoz</h1>
-        <div style="display:flex;gap:8px" id="head-acts">
-          <button class="guide-btn" onclick="openSupportModal()">Поддержка</button>
-          <button class="guide-btn" onclick="showGuide()">Справка</button>
+        <div style="display:flex;gap:6px" id="head-acts">
+          <button class="guide-btn" onclick="openSupportModal()">${ic('bolt','ic-sm')} Помощь</button>
         </div>
       </div>
       <main id="app">
@@ -578,6 +634,7 @@
     const ICONS = {
       home: '<svg viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
       subjects: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+      adddrop: '<svg viewBox="0 0 24 24"><path d="M7 16V4M7 4L3 8M7 4L11 8M17 8V20M17 20L21 16M17 20L13 16"/></svg>',
       calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
       target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
       compass: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
@@ -590,17 +647,30 @@
       trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
       x: '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
       clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
-      map: '<svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
       chevronRight: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
       chevronLeft: '<svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>',
       sparkle: '<svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></svg>',
       book: '<svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
       info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-      search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>'
+      search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+      star: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+      settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+      layers: '<svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>'
     };
 
     function ic(name, cls = '') {
       return `<span class="ic-svg ${cls}">${ICONS[name] || ''}</span>`;
+    }
+
+    // Telegram Haptic Feedback Helper
+    function haptic(type = 'impact', style = 'medium') {
+      try {
+        if (window.Telegram?.WebApp?.HapticFeedback) {
+          if (type === 'impact') window.Telegram.WebApp.HapticFeedback.impactOccurred(style);
+          else if (type === 'notification') window.Telegram.WebApp.HapticFeedback.notificationOccurred(style);
+          else if (type === 'selection') window.Telegram.WebApp.HapticFeedback.selectionChanged();
+        }
+      } catch (e) {}
     }
 
     // ============================================================
@@ -641,6 +711,16 @@
       return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : isoStr;
     }
 
+    function roleBadge(role) {
+      const r = (role || 'student').toLowerCase();
+      if (r === 'owner') return `<span class="badge b-gold">${ic('star','ic-sm')} Владелец</span>`;
+      if (r === 'admin') return `<span class="badge b-red">${ic('shield','ic-sm')} Админ</span>`;
+      if (r === 'vip') return `<span class="badge b-violet">${ic('star','ic-sm')} VIP</span>`;
+      if (r === 'support') return `<span class="badge b-blue">${ic('bolt','ic-sm')} Support</span>`;
+      if (r === 'restricted') return `<span class="badge b-red">${ic('x','ic-sm')} Ограничен</span>`;
+      return `<span class="badge b-green">Студент</span>`;
+    }
+
     let toastTimer = null;
     function toast(m, type = 'info') {
       const t = document.getElementById('toast');
@@ -650,15 +730,18 @@
       let icon = ic('info', 'ic-sm');
       let borderColor = 'var(--line)';
       const mLow = String(m || '').toLowerCase();
-      if (type === 'success' || mLow.includes('успешн') || mLow.includes('сохранен') || mLow.includes('активирован') || mLow.includes('удален') || mLow.includes('одобрен')) {
+      if (type === 'success' || mLow.includes('успешн') || mLow.includes('сохранен') || mLow.includes('активирован') || mLow.includes('записан') || mLow.includes('откачен')) {
         icon = ic('check', 'ic-sm');
         borderColor = 'var(--success, #10b981)';
-      } else if (type === 'error' || mLow.includes('ошибк') || mLow.includes('не удалось') || mLow.includes('bad_') || mLow.includes('unauthor')) {
+        haptic('notification', 'success');
+      } else if (type === 'error' || mLow.includes('ошибк') || mLow.includes('не удалось') || mLow.includes('откат')) {
         icon = ic('x', 'ic-sm');
         borderColor = 'var(--danger, #ef4444)';
-      } else if (type === 'warn' || mLow.includes('внимани') || mLow.includes('закрыт') || mLow.includes('каникул')) {
+        haptic('notification', 'error');
+      } else if (type === 'warn' || mLow.includes('внимани') || mLow.includes('закрыт')) {
         icon = ic('bell', 'ic-sm');
         borderColor = 'var(--warning, #f59e0b)';
+        haptic('notification', 'warning');
       }
 
       t.innerHTML = `
@@ -669,7 +752,7 @@
       `;
       t.style.borderColor = borderColor;
       t.classList.add('show');
-      toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
     }
 
     function openModal(html) {
@@ -679,6 +762,7 @@
       box.innerHTML = html;
       b.classList.add('show');
       document.body.style.overflow = 'hidden';
+      haptic('impact', 'light');
     }
 
     function closeModal() {
@@ -694,10 +778,10 @@
     function confirmAction({ title, text, html = '', confirmText = 'Подтвердить', cancelText = 'Отмена', danger = false, icon = 'info', onConfirm }) {
       openModal(`
         <div style="text-align:center;padding:4px">
-          <div style="width:52px;height:52px;border-radius:50%;background:${danger ? 'var(--danger-weak, rgba(239,68,68,0.15))' : 'var(--accent-weak)'};color:${danger ? 'var(--danger)' : 'var(--accent)'};display:inline-flex;align-items:center;justify-content:center;margin:0 auto 14px">
+          <div style="width:52px;height:52px;border-radius:50%;background:${danger ? 'var(--danger-weak)' : 'var(--accent-weak)'};color:${danger ? 'var(--danger)' : 'var(--accent)'};display:inline-flex;align-items:center;justify-content:center;margin:0 auto 14px">
             ${ic(icon || (danger ? 'trash' : 'check'), 'ic-lg')}
           </div>
-          <div style="font-weight:800;font-size:17px;margin-bottom:8px;color:var(--text-1)">${esc(title)}</div>
+          <div style="font-weight:800;font-size:17px;margin-bottom:8px;color:var(--text)">${esc(title)}</div>
           <div class="muted" style="font-size:13.5px;line-height:1.5;margin-bottom:18px">
             ${html || esc(text)}
           </div>
@@ -718,6 +802,29 @@
       }
     }
 
+    // Универсальный рендер пагинации
+    function renderPagination(total, page, limit, onPageFn) {
+      if (!total || total <= limit) return '';
+      const totalPages = Math.ceil(total / limit) || 1;
+      const start = (page - 1) * limit + 1;
+      const end = Math.min(total, page * limit);
+
+      return `
+        <div class="pag-wrap">
+          <div>Показано <b>${start}–${end}</b> из <b>${total}</b></div>
+          <div class="pag-btns">
+            <button class="act ghost btn-sm" ${page <= 1 ? 'disabled style="opacity:0.4"' : ''} onclick="${onPageFn}(${page - 1})">
+              ${ic('chevronLeft','ic-sm')} Назад
+            </button>
+            <span style="display:inline-flex;align-items:center;padding:0 6px;font-weight:700">${page} / ${totalPages}</span>
+            <button class="act ghost btn-sm" ${page >= totalPages ? 'disabled style="opacity:0.4"' : ''} onclick="${onPageFn}(${page + 1})">
+              Вперед ${ic('chevronRight','ic-sm')}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     const store = {
       _m: {},
       get(k) { try { return localStorage.getItem(k); } catch (e) { return this._m[k] ?? null; } },
@@ -735,7 +842,7 @@
       const res = await fetch(path, opts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = new Error(data.error || ('HTTP ' + res.status));
+        const err = new Error(data.error || data.message || ('HTTP ' + res.status));
         err.status = res.status;
         err.data = data;
         throw err;
@@ -743,7 +850,7 @@
       return data;
     }
 
-    function cachedGet(path, cb, ttl = 30000) {
+    function cachedGet(path, cb, ttl = 20000) {
       const k = 'c:' + path, now = Date.now();
       const raw = store.get(k);
       let hit = null;
@@ -852,8 +959,9 @@
     const NAV = [
       ['home', 'home', 'Главная'],
       ['subjects', 'subjects', 'Предметы'],
+      ['adddrop', 'adddrop', 'Add / Drop'],
       ['my', 'calendar', 'Расписание'],
-      ['plan', 'compass', 'Планировщик'],
+      ['plan', 'compass', 'План'],
       ['targets', 'target', 'Цели'],
       ['profile', 'user', 'Профиль']
     ];
@@ -863,13 +971,13 @@
       const items = [...NAV];
       if (ME.admin) items.push(['admin', 'shield', 'Админ']);
 
-      // Шапка: добавляем кнопку Админки для администратора
+      // Шапка
       const headActs = document.getElementById('head-acts');
       if (headActs) {
         headActs.innerHTML = `
           ${ME.admin ? `<button class="guide-btn" style="color:var(--accent);border-color:var(--accent);font-weight:750" onclick="go('admin')">${ic('shield', 'ic-sm')} Админка</button>` : ''}
-          <button class="guide-btn" onclick="openSupportModal()">Поддержка</button>
-          <button class="guide-btn" onclick="showGuide()">Справка</button>
+          <button class="guide-btn" onclick="openSupportModal()">${ic('bolt','ic-sm')} Помощь</button>
+          <button class="guide-btn" onclick="showGuide()">${ic('info','ic-sm')} Инфо</button>
         `;
       }
 
@@ -881,8 +989,11 @@
       `).join('');
 
       document.getElementById('user-chip').innerHTML = `
-        <div style="font-weight:750;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ME.name || 'Пользователь')}</div>
-        <div class="muted" style="font-size:11.5px">${ME.admin ? 'Администратор' : 'Студент'}</div>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div style="font-weight:750;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ME.name || 'Студент')}</div>
+          ${roleBadge(ME.role)}
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:2px">ID: ${ME.tg_id}</div>
       `;
 
       // Нижняя панель
@@ -897,18 +1008,19 @@
     }
 
     function go(v) {
+      haptic('selection');
       CUR = v;
       document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
       document.querySelectorAll('[id^="view-"]').forEach(el => el.hidden = el.id !== 'view-' + v);
-      const meta = [...NAV, ['admin', 'shield', 'Админ']].find(n => n[0] === v);
+      const meta = [...NAV, ['admin', 'shield', 'Панель администратора']].find(n => n[0] === v);
       const pt = document.getElementById('page-title');
-      if (pt && meta) pt.textContent = meta[2];
+      if (pt && meta) pt.innerHTML = `${ic(meta[1])} ${meta[2]}`;
       LOADERS[v]?.();
       try { window.scrollTo(0, 0); } catch (e) { }
     }
 
     // ============================================================
-    // 1. ГЛАВНАЯ (HOME / ДАШБОРД)
+    // 1. ГЛАВНАЯ (HOME)
     // ============================================================
     function tile(k, v, iconName) {
       return `
@@ -974,8 +1086,27 @@
           `;
         }
 
+        const isAddDrop = ME.system_mode === 'add_drop';
+
         box.innerHTML = `
           ${semBanner}
+
+          ${isAddDrop ? `
+            <div class="card" style="border:1.5px solid var(--accent);background:linear-gradient(135deg, var(--surface) 0%, var(--accent-weak) 100%);">
+              <div class="row">
+                <div>
+                  <div style="font-weight:800;font-size:15px;color:var(--accent);display:flex;align-items:center;gap:6px">
+                    ${ic('adddrop','ic-sm')} Период Add / Drop активен!
+                  </div>
+                  <div class="muted" style="margin-top:4px;font-size:12.5px">
+                    Доступен безопасный обмен потоками с авто-откатом (Safe Swap) и снятие предметов.
+                  </div>
+                </div>
+                <button class="act primary btn-sm" onclick="go('adddrop')">В Add/Drop</button>
+              </div>
+            </div>
+          ` : ''}
+
           <div class="tiles">
             ${tile('Записей', reg.length, 'book')}
             ${tile('Без потока', notReg.length, 'info')}
@@ -1003,17 +1134,20 @@
           <div id="cal-mount">${renderMonth(reg)}</div>
 
           <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
+            <button class="act ghost" style="justify-content:flex-start" onclick="go('adddrop')">
+              ${ic('adddrop')} Add / Drop (Безопасный обмен потоками)
+            </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('subjects')">
-              ${ic('plus')} Выбрать предметы и потоки
+              ${ic('plus')} Каталог предметов и выбор потока
             </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('my')">
               ${ic('calendar')} Полное расписание занятий
             </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('plan')">
-              ${ic('compass')} Авто-подбор расписания (Планировщик)
+              ${ic('compass')} Авто-планировщик расписания
             </button>
             <button class="act ghost" style="justify-content:flex-start" onclick="go('targets')">
-              ${ic('target')} Активные слежки за потоками
+              ${ic('target')} Активные слежки (Лимит: ${ME.max_targets || 5})
             </button>
           </div>
         `;
@@ -1107,39 +1241,51 @@
     }
 
     // ============================================================
-    // 2. ПРЕДМЕТЫ И ПОТОКИ (SUBJECTS)
+    // 2. ПРЕДМЕТЫ И ПОТОКИ (SUBJECTS + ПАГИНАЦИЯ)
     // ============================================================
     let SUBJECTS = [];
     let WATCHED = new Set();
     let SUBJ_SEARCH = '';
+    let SUBJ_FILTER = 'all';
+    let SUBJ_PAGE = 1;
+    let SUBJ_LIMIT = 10;
+    let SUBJ_TOTAL = 0;
 
-    async function loadSubjects() {
+    async function loadSubjects(page = 1) {
+      SUBJ_PAGE = page;
       const box = document.getElementById('view-subjects');
       box.innerHTML = `<div class="empty"><span class="spin"></span> Загрузка предметов…</div>`;
       try {
-        const [subjsRes, tgRes] = await Promise.all([api('/api/subjects'), api('/api/targets')]);
+        const q = `page=${SUBJ_PAGE}&limit=${SUBJ_LIMIT}&search=${encodeURIComponent(SUBJ_SEARCH)}&filter=${SUBJ_FILTER}`;
+        const [subjsRes, tgRes] = await Promise.all([api('/api/subjects?' + q), api('/api/targets')]);
         SUBJECTS = subjsRes.subjects || [];
+        SUBJ_TOTAL = subjsRes.total || 0;
         WATCHED = new Set((tgRes.targets || []).filter(t => t.enabled).map(t => t.stream_id || t.subject_id));
-        renderSubjectsList();
+        renderSubjectsView();
       } catch (e) {
         box.innerHTML = `<div class="empty">${ic('info', 'ic-lg')}<br>Ошибка: ${esc(e.message)}</div>`;
       }
     }
 
-    function renderSubjectsList() {
+    function renderSubjectsView() {
       const box = document.getElementById('view-subjects');
-      const q = SUBJ_SEARCH.toLowerCase().trim();
-      const list = SUBJECTS.filter(s => !q || (s.name || '').toLowerCase().includes(q));
-
       box.innerHTML = `
-        <div class="card" style="padding:10px 14px">
+        <div class="card" style="padding:10px 14px;margin-bottom:10px">
           <div class="row" style="gap:8px">
             ${ic('search')}
-            <input placeholder="Поиск предмета…" value="${esc(SUBJ_SEARCH)}" oninput="SUBJ_SEARCH=this.value;renderSubjectsList()" style="border:none;background:none;padding:4px">
+            <input placeholder="Поиск предмета…" value="${esc(SUBJ_SEARCH)}" oninput="SUBJ_SEARCH=this.value;loadSubjects(1)" style="border:none;background:none;padding:4px">
           </div>
         </div>
-        <div class="muted" style="margin:8px 2px 12px;font-size:12.5px">Всего предметов: <b>${list.length}</b></div>
-        ${list.map((s, i) => `
+
+        <div class="modes">
+          <button class="act ${SUBJ_FILTER === 'all' ? 'primary' : 'ghost'} btn-sm" onclick="SUBJ_FILTER='all';loadSubjects(1)">Все</button>
+          <button class="act ${SUBJ_FILTER === 'registered' ? 'primary' : 'ghost'} btn-sm" onclick="SUBJ_FILTER='registered';loadSubjects(1)">Записан</button>
+          <button class="act ${SUBJ_FILTER === 'unregistered' ? 'primary' : 'ghost'} btn-sm" onclick="SUBJ_FILTER='unregistered';loadSubjects(1)">Без потока</button>
+        </div>
+
+        <div class="muted" style="margin:4px 2px 10px;font-size:12.5px">Всего предметов: <b>${SUBJ_TOTAL}</b></div>
+
+        ${SUBJECTS.map((s, i) => `
           <div class="card" style="cursor:pointer" onclick="openSubjectModal(${i})">
             <div class="row">
               <div style="min-width:0">
@@ -1155,6 +1301,8 @@
             </div>
           </div>
         `).join('') || `<div class="empty">Ничего не найдено</div>`}
+
+        ${renderPagination(SUBJ_TOTAL, SUBJ_PAGE, SUBJ_LIMIT, 'loadSubjects')}
       `;
     }
 
@@ -1177,7 +1325,7 @@
 
         box.innerHTML = `
           <div class="muted" style="margin-bottom:12px">Доступно потоков: <b>${streams.length}</b></div>
-          ${streams.map((st, j) => {
+          ${streams.map((st) => {
           const isEnrolled = s.current_stream_id === st.id;
           const isWatched = WATCHED.has(st.id);
           const hasFree = (st.free || 0) > 0;
@@ -1197,10 +1345,10 @@
                 </div>
                 <div class="acts" style="margin-top:10px">
                   ${isEnrolled ? `<span class="badge b-green">${ic('check', 'ic-sm')} Текущий поток</span>` : `
-                    <button class="act primary btn-sm" ${ME.reg_closed ? 'disabled' : ''} onclick='regStream(${i}, ${JSON.stringify(st)})'>
-                      ${ic('check')} Записаться
+                    <button class="act primary btn-sm" ${ME.reg_closed ? 'disabled' : ''} onclick='openSafeSwapModal(${JSON.stringify(s)}, ${JSON.stringify(st)})'>
+                      ${ic('check')} Записаться / Обменять
                     </button>
-                    <button class="act ${isWatched ? 'ghost' : 'primary'} btn-sm" ${ME.reg_closed ? 'disabled' : ''} onclick='toggleStreamWatch(${i}, ${JSON.stringify(st)})'>
+                    <button class="act ${isWatched ? 'ghost' : 'primary'} btn-sm" ${ME.reg_closed ? 'disabled' : ''} onclick='toggleStreamWatchDirect(${JSON.stringify(s)}, ${JSON.stringify(st)})'>
                       ${ic(isWatched ? 'trash' : 'target')} ${isWatched ? 'В слежке' : 'Следить'}
                     </button>
                   `}
@@ -1215,47 +1363,264 @@
       }
     }
 
-    function regStream(i, st) {
-      const s = SUBJECTS[i];
-      if (ME.reg_closed) return toast('Регистрация закрыта', 'warn');
-      const slotsList = (st.slots || []).map(fmtSlot).join('<br>• ');
+    // ============================================================
+    // 3. ADD / DROP WORKSPACE & SAFE SWAP ENGINE
+    // ============================================================
+    let AD_TAB = 'my';
+    let AD_CATALOG = [];
+    let AD_SEARCH = '';
+
+    async function loadAddDrop() {
+      const box = document.getElementById('view-adddrop');
+      box.innerHTML = `
+        <div class="modes">
+          <button class="act ${AD_TAB === 'my' ? 'primary' : 'ghost'} btn-sm" onclick="AD_TAB='my';loadAddDrop()">Мои дисциплины & Обмен</button>
+          <button class="act ${AD_TAB === 'catalog' ? 'primary' : 'ghost'} btn-sm" onclick="AD_TAB='catalog';loadAddDrop()">Каталог Add/Drop</button>
+        </div>
+        <div id="adddrop-content"><div class="empty"><span class="spin"></span> Загрузка…</div></div>
+      `;
+
+      const el = document.getElementById('adddrop-content');
+      if (AD_TAB === 'my') {
+        try {
+          const d = await api('/api/my');
+          const items = d.items || [];
+          const reg = items.filter(x => x.registered);
+          const notReg = items.filter(x => !x.registered);
+
+          el.innerHTML = `
+            <div class="shield-box">
+              <span style="color:var(--success)">${ic('shield','ic-lg')}</span>
+              <div>
+                <b style="color:var(--text)">Safe Swap Shield активен</b><br>
+                При обмене потока бот проверяет подтверждение в системе. Если место перехватят — бот гарантированно восстановит ваш прежний поток за 3 защитных шага.
+              </div>
+            </div>
+
+            <div class="row" style="margin:16px 0 10px">
+              <div style="font-weight:800;font-size:15px">${ic('book')} Записанные дисциплины (${reg.length})</div>
+            </div>
+
+            ${reg.map(item => `
+              <div class="card">
+                <div class="row">
+                  <div>
+                    <div class="subj-name">${esc(item.name)}</div>
+                    <div class="muted" style="margin-top:2px">
+                      Поток: <b>${esc(item.code || '—')}</b> · ${esc(item.teacher || 'Преподаватель не указан')}
+                    </div>
+                  </div>
+                  <span class="badge b-green">Записан</span>
+                </div>
+                <div class="muted" style="font-size:12px;margin-top:6px">
+                  ${(item.slots || []).map(fmtSlot).join(' · ')}
+                </div>
+                <div class="acts" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+                  <button class="act primary btn-sm" onclick='openSubjectSwapPicker(${JSON.stringify(item)})'>
+                    ${ic('adddrop')} Обменять поток
+                  </button>
+                  <button class="act danger btn-sm" onclick='openDropConfirmModal(${JSON.stringify(item)})'>
+                    ${ic('trash')} Снять предмет (Drop)
+                  </button>
+                </div>
+              </div>
+            `).join('') || `<div class="empty">Нет активных записей на дисциплины.</div>`}
+          `;
+        } catch (e) {
+          el.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
+        }
+      } else {
+        try {
+          const d = await api('/api/add-drop/catalog');
+          AD_CATALOG = d.catalog || [];
+          const q = AD_SEARCH.toLowerCase().trim();
+          const list = AD_CATALOG.filter(s => !q || (s.name || '').toLowerCase().includes(q));
+
+          el.innerHTML = `
+            <div class="card" style="padding:10px 14px;margin-bottom:12px">
+              <div class="row" style="gap:8px">
+                ${ic('search')}
+                <input placeholder="Поиск в каталоге Add/Drop…" value="${esc(AD_SEARCH)}" oninput="AD_SEARCH=this.value;loadAddDrop()" style="border:none;background:none;padding:4px">
+              </div>
+            </div>
+
+            <div class="muted" style="margin-bottom:12px;font-size:12.5px">Курсов в каталоге: <b>${list.length}</b></div>
+
+            ${list.map(s => `
+              <div class="card">
+                <div class="row">
+                  <div>
+                    <div class="subj-name">${esc(s.name)}</div>
+                    <div class="muted" style="margin-top:2px">${s.credits ? `${s.credits} кредитов` : ''}</div>
+                  </div>
+                  <button class="act primary btn-sm" onclick='openCatalogSubjectModal(${JSON.stringify(s)})'>
+                    Выбрать поток
+                  </button>
+                </div>
+              </div>
+            `).join('') || `<div class="empty">Ничего не найдено в каталоге</div>`}
+          `;
+        } catch (e) {
+          el.innerHTML = `<div class="empty">Ошибка каталога: ${esc(e.message)}</div>`;
+        }
+      }
+    }
+
+    async function openSubjectSwapPicker(subj) {
+      openModal(`
+        <div class="row" style="margin-bottom:12px">
+          <div class="subj-name" style="font-size:16px">Обмен: ${esc(subj.name)}</div>
+          <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+        </div>
+        <div class="card" style="background:var(--surface-2);margin-bottom:12px">
+          <div class="muted">Текущий поток: <b style="color:var(--text)">${esc(subj.code || '—')}</b></div>
+          <div class="muted" style="margin-top:2px">Преподаватель: ${esc(subj.teacher || '—')}</div>
+        </div>
+        <div id="swap-streams-list"><div class="empty"><span class="spin"></span> Загрузка альтернативных потоков…</div></div>
+      `);
+
+      try {
+        const query = `curriculum_id=${subj.curriculum_id}&subject_id=${subj.subject_id}&study_years_id=${subj.study_years_id || ''}&period=${subj.period || 1}`;
+        const data = await api('/api/streams?' + query);
+        const streams = (data.streams || []).filter(st => st.id !== subj.stream_id);
+        const box = document.getElementById('swap-streams-list');
+        if (!box) return;
+
+        box.innerHTML = `
+          <div class="muted" style="margin-bottom:10px">Альтернативные варианты (${streams.length}):</div>
+          ${streams.map(st => {
+            const hasFree = (st.free || 0) > 0;
+            return `
+              <div class="card" style="background:var(--surface-2);margin-bottom:10px">
+                <div class="row">
+                  <div>
+                    <div style="font-weight:750">${esc(st.code)}</div>
+                    <div class="muted" style="margin-top:2px">${esc(st.teacher || 'Преподаватель не указан')}</div>
+                  </div>
+                  <span class="badge ${hasFree ? 'b-green' : 'b-red'}">
+                    ${hasFree ? `Свободно: ${st.free}` : 'Мест нет'}
+                  </span>
+                </div>
+                <div class="muted" style="font-size:12px;margin-top:6px">${(st.slots || []).map(fmtSlot).join(' · ')}</div>
+                <div class="acts" style="margin-top:10px">
+                  <button class="act primary btn-sm" onclick='openSafeSwapModal(${JSON.stringify(subj)}, ${JSON.stringify(st)})'>
+                    ${ic('adddrop')} Безопасный обмен на этот поток
+                  </button>
+                  <button class="act ghost btn-sm" onclick='toggleStreamWatchDirect(${JSON.stringify(subj)}, ${JSON.stringify(st)})'>
+                    ${ic('target')} Следить за местом
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('') || `<div class="empty">Других потоков по этому предмету нет.</div>`}
+        `;
+      } catch (e) {
+        const box = document.getElementById('swap-streams-list');
+        if (box) box.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
+      }
+    }
+
+    function openSafeSwapModal(subj, newStream) {
+      const curCode = subj.code || subj.current_stream_code || 'Старый поток';
+      const curTeacher = subj.teacher || '—';
+      const newCode = newStream.code || 'Новый поток';
+      const newTeacher = newStream.teacher || '—';
+
+      openModal(`
+        <div class="row" style="margin-bottom:12px">
+          <div class="subj-name" style="font-size:16px">🛡 Безопасный обмен (Safe Swap)</div>
+          <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+          <div class="card" style="background:var(--surface-2);padding:10px;margin:0">
+            <div class="muted" style="font-size:11px;font-weight:700">ТЕКУЩИЙ ПОТОК</div>
+            <div style="font-weight:800;font-size:14px;margin-top:2px">${esc(curCode)}</div>
+            <div class="muted" style="font-size:12px;margin-top:2px">${esc(curTeacher)}</div>
+          </div>
+          <div class="card" style="background:var(--accent-weak);border-color:var(--accent);padding:10px;margin:0">
+            <div class="muted" style="font-size:11px;font-weight:700;color:var(--accent)">НОВЫЙ ПОТОК</div>
+            <div style="font-weight:800;font-size:14px;color:var(--accent);margin-top:2px">${esc(newCode)}</div>
+            <div class="muted" style="font-size:12px;margin-top:2px">${esc(newTeacher)}</div>
+          </div>
+        </div>
+
+        <div class="shield-box">
+          <span style="color:var(--success)">${ic('shield','ic-lg')}</span>
+          <div>
+            <b>Гарантия сохранения места:</b><br>
+            Если в момент регистрации место займут, бот автоматически восстановит вас на <b>${esc(curCode)}</b>.
+          </div>
+        </div>
+
+        <div class="acts" style="margin-top:16px">
+          <button class="act ghost btn-sm" style="flex:1" onclick="closeModal()">Отмена</button>
+          <button class="act primary btn-sm" style="flex:1.5" id="exec-swap-btn" onclick='executeSafeSwap(${JSON.stringify(subj)}, ${JSON.stringify(newStream)})'>
+            ${ic('check')} Выполнить Safe Swap
+          </button>
+        </div>
+      `);
+    }
+
+    async function executeSafeSwap(subj, newStream) {
+      const btn = document.getElementById('exec-swap-btn');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Проверяю и регистрирую…'; }
+      toast('Запуск безопасного обмена…');
+
+      try {
+        const res = await api('/api/add-drop/swap', {
+          method: 'POST',
+          body: JSON.stringify({
+            icsid: subj.icsid,
+            curriculum_id: subj.curriculum_id,
+            subject_id: subj.subject_id,
+            study_years_id: subj.study_years_id,
+            period: subj.period,
+            stream_id: newStream.id,
+            old_stream_id: subj.stream_id || subj.current_stream_id,
+            label: `${subj.name} (${newStream.code})`
+          })
+        });
+
+        closeModal();
+        store.clearApi();
+        if (res.ok) {
+          toast(res.message || 'Обмен успешно завершен!', 'success');
+        } else if (res.status_code === 'rollback_ok') {
+          toast('🛡 ' + res.message, 'warn');
+        } else {
+          toast('⚠️ ' + res.message, 'error');
+        }
+        loadAddDrop();
+      } catch (e) {
+        toast('Ошибка обмена: ' + e.message, 'error');
+        if (btn) { btn.disabled = false; btn.innerHTML = 'Повторить'; }
+      }
+    }
+
+    function openDropConfirmModal(subj) {
       confirmAction({
-        title: 'Подтверждение записи',
-        html: `Записаться на поток <b>${esc(st.code)}</b>?<br><br>
-               <div style="text-align:left;background:var(--surface-2);border:1px solid var(--line);padding:10px 12px;border-radius:8px;font-size:12.5px">
-                 <div style="font-weight:750;color:var(--text-1)">📚 ${esc(s.name)}</div>
-                 <div style="margin-top:3px">🔖 Поток: <b>${esc(st.code)}</b></div>
-                 <div style="margin-top:3px">👤 Преподаватель: ${esc(st.teacher || 'Не указан')}</div>
-                 <div style="margin-top:4px;color:var(--text-2)">⏰ • ${slotsList || 'Расписание уточняется'}</div>
-               </div>`,
-        confirmText: 'Записаться',
-        icon: 'check',
+        title: 'Снять дисциплину (Drop)?',
+        html: `Вы собираетесь полностью отменить регистрацию на дисциплину <b>${esc(subj.name)}</b> (поток <b>${esc(subj.code || '—')}</b>).<br><br>Место будет освобождено в системе университета.`,
+        danger: true,
+        confirmText: 'Снять дисциплину',
+        cancelText: 'Отмена',
+        icon: 'trash',
         onConfirm: async () => {
-          toast('Записываю на поток…');
-          const r = await api('/api/register', {
+          toast('Снимаю дисциплину…');
+          const res = await api('/api/add-drop/drop', {
             method: 'POST',
-            body: JSON.stringify({
-              icsid: s.icsid,
-              curriculum_id: s.curriculum_id,
-              subject_id: s.subject_id,
-              study_years_id: s.study_years_id,
-              period: s.period,
-              stream_id: st.id,
-              old_stream_id: s.current_stream_id,
-              label: `${s.name} (${st.code})`
-            })
+            body: JSON.stringify({ icsid: subj.icsid, curriculum_id: subj.curriculum_id })
           });
-          toast(r.message || (r.ok ? 'Успешно записан!' : 'Ошибка записи'), r.ok ? 'success' : 'error');
           store.clearApi();
-          closeModal();
-          loadSubjects();
+          toast(res.message || 'Дисциплина успешно снята', 'success');
+          loadAddDrop();
         }
       });
     }
 
-    async function toggleStreamWatch(i, st) {
-      const s = SUBJECTS[i];
-      if (ME.reg_closed) return toast('Режим календаря (слежка отключена)');
+    async function toggleStreamWatchDirect(s, st) {
+      if (ME.reg_closed) return toast('Режим календаря (слежка отключена)', 'warn');
       const isWatched = WATCHED.has(st.id);
       toast(isWatched ? 'Удаляю из слежек…' : 'Ставлю в слежку…');
       try {
@@ -1274,7 +1639,7 @@
               subject_id: s.subject_id,
               study_years_id: s.study_years_id,
               period: s.period,
-              current_stream_id: s.current_stream_id,
+              current_stream_id: s.current_stream_id || s.stream_id,
               stream_id: st.id,
               stream_code: st.code,
               auto_register: true
@@ -1283,13 +1648,12 @@
           WATCHED.add(st.id);
         }
         store.clearApi();
-        toast(isWatched ? 'Удалено из слежек' : 'Слежка активирована (авто-запись)');
-        openSubjectModal(i);
-      } catch (e) { toast('Ошибка: ' + e.message); }
+        toast(isWatched ? 'Удалено из слежек' : 'Слежка активирована (авто-запись)', 'success');
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     // ============================================================
-    // 3. РАСПИСАНИЕ (SCHEDULE / MY)
+    // 4. РАСПИСАНИЕ (SCHEDULE / MY)
     // ============================================================
     let MY_ITEMS = [];
     let MY_VIEW = 'cal';
@@ -1455,36 +1819,18 @@
           </div>
         `).join('')}
         <div class="acts" style="margin-top:16px">
-          <button class="act danger" style="flex:1" ${ME.reg_closed ? 'disabled' : ''} onclick="unselectRegModal(${i})">
-            ${ic('trash')} Отменить запись
+          <button class="act primary" style="flex:1" onclick="closeModal();openSubjectSwapPicker(${JSON.stringify(item)})">
+            ${ic('adddrop')} Обменять поток
+          </button>
+          <button class="act danger btn-sm" ${ME.reg_closed ? 'disabled' : ''} onclick="closeModal();openDropConfirmModal(${JSON.stringify(item)})">
+            ${ic('trash')} Снять предмет
           </button>
         </div>
       `);
     }
 
-    function unselectRegModal(i) {
-      const item = MY_ITEMS[i];
-      if (ME.reg_closed) return toast('Регистрация закрыта', 'warn');
-      confirmAction({
-        title: 'Отмена записи',
-        html: `Вы действительно хотите отменить запись на предмет <b>${esc(item.name)}</b> (${esc(item.code || '—')})?<br><br>Ваше место освободится для других студентов.`,
-        danger: true,
-        confirmText: 'Отменить запись',
-        cancelText: 'Назад',
-        icon: 'trash',
-        onConfirm: async () => {
-          toast('Отменяю запись…');
-          await api('/api/unselect', { method: 'POST', body: JSON.stringify({ icsid: item.icsid }) });
-          toast('Запись успешно отменена', 'success');
-          store.clearApi();
-          closeModal();
-          loadMy();
-        }
-      });
-    }
-
     // ============================================================
-    // 4. ПЛАНИРОВЩИК РАСПИСАНИЯ (PLANNER)
+    // 5. ПЛАНИРОВЩИК РАСПИСАНИЯ (PLANNER)
     // ============================================================
     let PLAN_DATA = null;
     let PLAN_PROFILE = 'study';
@@ -1530,7 +1876,7 @@
             `).join('')}
           </div>
 
-          <label class="f" style="margin-bottom:0">Предпочтительный преподаватель (необязательно)
+          <label class="f" style="margin-bottom:0">Желаемый преподаватель
             <input id="plan-teacher" placeholder="Фамилия преподавателя…" value="${esc(PLAN_TEACHER)}" onchange="PLAN_TEACHER=this.value">
           </label>
 
@@ -1573,7 +1919,7 @@
         }];
       }
       if (!opts.length) {
-        return `<div class="card empty">${ic('sparkle', 'ic-lg')}<br>Не найдено вариантов расписания под выбранные фильтры.<br>Попробуйте выбрать другие дни или профиль.</div>`;
+        return `<div class="card empty">${ic('sparkle', 'ic-lg')}<br>Не найдено вариантов расписания под выбранные фильтры.</div>`;
       }
       return `
         <div class="row" style="margin:20px 0 10px">
@@ -1657,13 +2003,20 @@
     }
 
     // ============================================================
-    // 5. ЦЕЛИ И СЛЕЖКИ (TARGETS)
+    // 6. ЦЕЛИ И СЛЕЖКИ (TARGETS + ПАГИНАЦИЯ)
     // ============================================================
-    function loadTargets() {
-      cachedGet('/api/targets', (data, fc, err) => {
+    let TARGETS_PAGE = 1;
+    let TARGETS_LIMIT = 10;
+    let TARGETS_TOTAL = 0;
+
+    function loadTargets(page = 1) {
+      TARGETS_PAGE = page;
+      const q = `page=${TARGETS_PAGE}&limit=${TARGETS_LIMIT}`;
+      cachedGet('/api/targets?' + q, (data, fc, err) => {
         const box = document.getElementById('view-targets');
         if (err) return box.innerHTML = `<div class="empty">${ic('info', 'ic-lg')}<br>Ошибка: ${esc(err.message)}</div>`;
         const targets = data.targets || [];
+        TARGETS_TOTAL = data.total || targets.length;
         const status = data.status || {};
         const prefix = data.prefix || '';
 
@@ -1671,8 +2024,8 @@
           <div class="card">
             <div class="row">
               <div>
-                <div class="subj-name">${ic('bell')} Уведомления о новых потоках</div>
-                <div class="muted">При появлении новых групп или пар придет уведомление</div>
+                <div class="subj-name">${ic('bell')} Новые группы и пары</div>
+                <div class="muted">Уведомлять при открытии новых потоков</div>
               </div>
               <label class="switch">
                 <input type="checkbox" ${ME.notify_new_streams ? 'checked' : ''} onchange="setNewStreams(this.checked)">
@@ -1695,7 +2048,9 @@
           </div>
 
           <div class="row" style="margin:20px 0 10px">
-            <div style="font-weight:800;font-size:16px">${ic('target')} Активные слежки (${targets.length})</div>
+            <div>
+              <div style="font-weight:800;font-size:16px">${ic('target')} Активные слежки (${TARGETS_TOTAL} / ${ME.max_targets || 5})</div>
+            </div>
             ${targets.length ? `<button class="act danger btn-sm" onclick="clearAllTargets()">Очистить все</button>` : ''}
           </div>
 
@@ -1733,7 +2088,9 @@
                 </div>
               </div>
             `;
-        }).join('') || `<div class="empty">Активных слежек пока нет.<br>Добавьте потоки во вкладке «Предметы».</div>`}
+        }).join('') || `<div class="empty">Активных слежек пока нет.<br>Добавьте потоки во вкладках «Предметы» или «Add / Drop».</div>`}
+
+          ${renderPagination(TARGETS_TOTAL, TARGETS_PAGE, TARGETS_LIMIT, 'loadTargets')}
         `;
       });
     }
@@ -1743,7 +2100,7 @@
         await api('/api/targets/toggle', { method: 'POST', body: JSON.stringify({ id, enabled }) });
         toast(enabled ? 'Слежка включена' : 'Слежка приостановлена');
         store.clearApi();
-        loadTargets();
+        loadTargets(TARGETS_PAGE);
       } catch (e) { toast('Ошибка: ' + e.message); }
     }
 
@@ -1752,7 +2109,7 @@
         await api('/api/targets/mode', { method: 'POST', body: JSON.stringify({ id, auto_register }) });
         toast(auto_register ? 'Включена авто-запись' : 'Включен режим уведомлений');
         store.clearApi();
-        loadTargets();
+        loadTargets(TARGETS_PAGE);
       } catch (e) { toast('Ошибка: ' + e.message); }
     }
 
@@ -1767,7 +2124,7 @@
           await api('/api/targets/delete', { method: 'POST', body: JSON.stringify({ id }) });
           toast('Слежка удалена', 'success');
           store.clearApi();
-          loadTargets();
+          loadTargets(TARGETS_PAGE);
         }
       });
     }
@@ -1788,7 +2145,7 @@
           WATCHED.clear();
           store.clearApi();
           toast('Все слежки удалены', 'success');
-          loadTargets();
+          loadTargets(1);
         }
       });
     }
@@ -1810,73 +2167,93 @@
     }
 
     // ============================================================
-    // 5. ПРОФИЛЬ И ПОДДЕРЖКА (PROFILE)
+    // 7. ПРОФИЛЬ, УВЕДОМЛЕНИЯ И ПОДДЕРЖКА
     // ============================================================
+    let PROF_TAB = 'profile';
+
     async function loadProfile() {
       const box = document.getElementById('view-profile');
-      let tickets = [];
+      let tickets = [], notifs = [];
       try {
-        const d = await api('/api/support/tickets');
-        tickets = d.tickets || [];
+        const [tRes, nRes] = await Promise.all([
+          api('/api/support/tickets?limit=10'),
+          api('/api/notifications?limit=10')
+        ]);
+        tickets = tRes.tickets || [];
+        notifs = nRes.notifications || [];
       } catch (e) { }
 
       box.innerHTML = `
         <div class="card">
           <div class="row">
             <div>
-              <div class="subj-name">${esc(ME.name || 'Пользователь')}</div>
-              <div class="muted" style="margin-top:2px">ID: ${esc(ME.tg_id || '—')}</div>
+              <div class="subj-name" style="font-size:16px">${esc(ME.name || 'Студент')}</div>
+              <div class="muted" style="margin-top:2px">Telegram ID: <b>${esc(ME.tg_id || '—')}</b></div>
             </div>
-            <span class="badge b-green">Доступ активен</span>
+            ${roleBadge(ME.role)}
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px">
+            Лимит слежек: <b>${ME.max_targets || 5}</b> · Авто-запись: <b>${ME.can_autoreg ? 'Да' : 'Выкл'}</b> · Add/Drop: <b>${ME.can_add_drop ? 'Да' : 'Выкл'}</b>
           </div>
         </div>
 
-        ${ME.admin ? `
-          <div class="card" style="border:1px solid var(--accent);background:var(--accent-weak)">
-            <div class="row">
-              <div>
-                <div class="subj-name" style="color:var(--accent);display:flex;align-items:center;gap:6px">
-                  ${ic('shield', 'ic-sm')} Панель администратора
-                </div>
-                <div class="muted" style="margin-top:3px">Пользователи, метрики CPU/RAM, рассылки, календарь</div>
+        <div class="modes">
+          <button class="act ${PROF_TAB === 'profile' ? 'primary' : 'ghost'} btn-sm" onclick="PROF_TAB='profile';loadProfile()">Настройки</button>
+          <button class="act ${PROF_TAB === 'notifs' ? 'primary' : 'ghost'} btn-sm" onclick="PROF_TAB='notifs';loadProfile()">Уведомления (${notifs.length})</button>
+          <button class="act ${PROF_TAB === 'tickets' ? 'primary' : 'ghost'} btn-sm" onclick="PROF_TAB='tickets';loadProfile()">Поддержка (${tickets.length})</button>
+        </div>
+
+        ${PROF_TAB === 'profile' ? `
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('settings')} Настройки аккаунта</div>
+            <button class="act ghost" style="width:100%;margin-bottom:8px" onclick="loginHelp()">
+              ${ic('user')} Обновить пароль du.narxoz.kz
+            </button>
+            <button class="act ghost" style="width:100%" onclick="showGuide()">
+              ${ic('info')} Справка по возможностям
+            </button>
+          </div>
+        ` : (PROF_TAB === 'notifs' ? `
+          <div class="row" style="margin:16px 0 10px">
+            <div style="font-weight:800;font-size:15px">${ic('bell')} История уведомлений</div>
+          </div>
+          ${notifs.map(n => `
+            <div class="card" style="background:var(--surface-2);margin-bottom:8px">
+              <div class="row">
+                <span class="badge b-blue">${esc(n.type || 'info')}</span>
+                <span class="muted" style="font-size:11px">${esc(n.created_at || '')}</span>
               </div>
-              <button class="act primary btn-sm" onclick="go('admin')">Открыть</button>
+              <div style="margin-top:6px;font-size:13px;white-space:pre-wrap">${esc(n.text || '')}</div>
             </div>
+          `).join('') || `<div class="empty">Уведомлений пока нет</div>`}
+        ` : `
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('bolt')} Создать обращение</div>
+            <div class="muted" style="margin-bottom:12px">Опишите ваш вопрос или проблему по расписанию и потокам.</div>
+            <button class="act primary" style="width:100%" onclick="openSupportModal()">Написать в поддержку</button>
           </div>
-        ` : ''}
 
-        <div class="card">
-          <div class="subj-name" style="margin-bottom:8px">${ic('user')} Поддержка и обратная связь</div>
-          <div class="muted" style="margin-bottom:12px">Есть вопрос по расписанию или боту? Напишите администратору.</div>
-          <button class="act primary" onclick="openSupportModal()">${ic('bolt')} Написать в поддержку</button>
-        </div>
-
-        ${tickets.length ? `
-          <div class="row" style="margin:20px 0 10px">
+          <div class="row" style="margin:16px 0 10px">
             <div style="font-weight:800;font-size:15px">Ваши обращения (${tickets.length})</div>
           </div>
           ${tickets.map(t => `
-            <div class="card" style="background:var(--surface-2)">
+            <div class="card" style="background:var(--surface-2);margin-bottom:8px">
               <div class="row">
                 <span class="badge ${t.status === 'replied' ? 'b-green' : (t.status === 'open' ? 'b-amber' : 'b-blue')}">
                   ${t.status === 'replied' ? 'Отвечено' : (t.status === 'open' ? 'На рассмотрении' : 'Закрыто')}
                 </span>
-                <span class="muted" style="font-size:11.5px">#${t.id}</span>
+                <span class="muted" style="font-size:11px">#${t.id} · ${esc(t.created_at || '')}</span>
               </div>
               <div style="margin-top:8px;font-size:13.5px">${esc(t.text)}</div>
               ${t.reply ? `
                 <div style="margin-top:8px;padding:8px 12px;background:var(--surface);border-radius:8px;border-left:3px solid var(--accent)">
-                  <div class="muted" style="font-size:11.5px;font-weight:700">Ответ поддержки:</div>
+                  <div class="muted" style="font-size:11.5px;font-weight:700">Ответ администратора:</div>
                   <div style="font-size:13px;margin-top:2px">${esc(t.reply)}</div>
                 </div>
               ` : ''}
             </div>
-          `).join('')}
-        ` : ''}
-
-        <div class="acts" style="margin-top:20px">
-          <button class="act ghost" style="flex:1" onclick="loginHelp()">Сменить логин/пароль du.narxoz.kz</button>
-        </div>
+          `).join('') || `<div class="empty">У вас нет активных обращений</div>`}
+        `)}
       `;
     }
 
@@ -1887,7 +2264,7 @@
           <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
         </div>
         <label class="f">Ваш вопрос или сообщение
-          <textarea id="sup-text" rows="4" placeholder="Опишите проблему или задайте вопрос…"></textarea>
+          <textarea id="sup-text" rows="4" placeholder="Опишите проблему…"></textarea>
         </label>
         <button class="act primary" style="width:100%" onclick="sendSupportTicket()">Отправить сообщение</button>
       `);
@@ -1895,27 +2272,27 @@
 
     async function sendSupportTicket() {
       const t = (document.getElementById('sup-text')?.value || '').trim();
-      if (!t) return toast('Введите текст обращения');
+      if (!t) return toast('Введите текст обращения', 'warn');
       toast('Отправляю…');
       try {
         await api('/api/support/create', { method: 'POST', body: JSON.stringify({ text: t }) });
-        toast('Обращение отправлено!');
+        toast('Обращение отправлено!', 'success');
         closeModal();
         if (CUR === 'profile') loadProfile();
-      } catch (e) { toast('Ошибка: ' + e.message); }
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     function showGuide() {
       openModal(`
         <div class="row" style="margin-bottom:12px">
-          <div class="subj-name" style="font-size:16px">Справка по боту</div>
+          <div class="subj-name" style="font-size:16px">Справка по возможностям</div>
           <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
         </div>
-        <div style="font-size:13.5px;line-height:1.6;color:var(--text-2)">
-          <p>• <b>Предметы</b> — выбор предметов, запись на свободные потоки и постановка слежек.</p>
-          <p>• <b>Слежки</b> — бот непрерывно проверяет свободные места. В режиме «Авто-запись» бот моментально зарегистрирует вас при открытии места.</p>
-          <p>• <b>Расписание</b> — календарь с переключением недели, месяца и списка по дням с аудиториями и преподавателями.</p>
-          <p>• <b>Telegram команды</b> — бот поддерживает все функции через чат: <code>/my</code>, <code>/schedule</code>, <code>/week</code>, <code>/targets</code>, <code>/support</code>.</p>
+        <div style="font-size:13px;line-height:1.6;color:var(--text-2)">
+          <p>• <b>Safe Swap (Безопасный обмен)</b> — во вкладке «Add / Drop» вы можете моментально обменять поток. Если место займет другой студент, бот автоматически восстановит старый поток.</p>
+          <p>• <b>Авто-запись</b> — слежка за потоком моментально регистрирует вас, как только в du.narxoz.kz освободится хотя бы 1 место.</p>
+          <p>• <b>Планировщик</b> — подбирает идеальное расписание без наложений с учетом ваших рабочих дней и преподавателей.</p>
+          <p>• <b>Роли и привилегии</b> — VIP-пользователи получают приоритетный опрос и увеличенный лимит целей.</p>
         </div>
       `);
     }
@@ -1939,33 +2316,41 @@
     async function submitReLogin() {
       const u = (document.getElementById('rel-login')?.value || '').trim();
       const p = document.getElementById('rel-pass')?.value || '';
-      if (!u || !p) return toast('Заполните оба поля');
+      if (!u || !p) return toast('Заполните оба поля', 'warn');
       toast('Проверяю данные…');
       try {
         await api('/api/request-access', { method: 'POST', body: JSON.stringify({ narxoz_username: u, narxoz_password: p }) });
-        toast('Данные обновлены!');
+        toast('Данные обновлены!', 'success');
         store.clearApi();
         closeModal();
         gate();
-      } catch (e) { toast('Ошибка: ' + e.message); }
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     // ============================================================
-    // 6. АДМИН-ПАНЕЛЬ (ADMIN)
+    // 8. ПАНЕЛЬ АДМИНИСТРАТОРА (ADMIN)
     // ============================================================
     let ADMIN_SUB = 'users';
-    let ADMIN_DATA = {};
+    let ADM_USERS_PAGE = 1;
+    let ADM_USERS_LIMIT = 15;
+    let ADM_AUDIT_PAGE = 1;
+    let ADM_LOGS_PAGE = 1;
+    let ADM_USER_FILTER = 'all';
+    let ADM_ROLE_FILTER = '';
+    let ADM_SEARCH = '';
+    let LOG_FILTER = '';
 
     async function loadAdmin() {
       if (!ME.admin) return;
       const box = document.getElementById('view-admin');
       box.innerHTML = `
         <div class="subtabs">
-          <button class="subtab ${ADMIN_SUB === 'users' ? 'active' : ''}" onclick="setAdminSub('users')">Пользователи</button>
-          <button class="subtab ${ADMIN_SUB === 'metrics' ? 'active' : ''}" onclick="setAdminSub('metrics')">Метрики</button>
+          <button class="subtab ${ADMIN_SUB === 'users' ? 'active' : ''}" onclick="setAdminSub('users')">Пользователи & Роли</button>
+          <button class="subtab ${ADMIN_SUB === 'settings' ? 'active' : ''}" onclick="setAdminSub('settings')">Настройки & Режимы</button>
+          <button class="subtab ${ADMIN_SUB === 'audit' ? 'active' : ''}" onclick="setAdminSub('audit')">Аудит & Откаты</button>
           <button class="subtab ${ADMIN_SUB === 'logs' ? 'active' : ''}" onclick="setAdminSub('logs')">Логи</button>
           <button class="subtab ${ADMIN_SUB === 'broadcast' ? 'active' : ''}" onclick="setAdminSub('broadcast')">Рассылка</button>
-          <button class="subtab ${ADMIN_SUB === 'settings' ? 'active' : ''}" onclick="setAdminSub('settings')">Настройки</button>
+          <button class="subtab ${ADMIN_SUB === 'metrics' ? 'active' : ''}" onclick="setAdminSub('metrics')">Метрики</button>
         </div>
         <div id="admin-sub-content"><div class="empty"><span class="spin"></span> Загрузка…</div></div>
       `;
@@ -1977,86 +2362,208 @@
       loadAdmin();
     }
 
-    let USER_FILTER = 'all';
-    function setUserFilter(f) { USER_FILTER = f; renderAdminSub(); }
-
-    let LOG_FILTER = '';
-    function setLogFilter(lvl) { LOG_FILTER = lvl; renderAdminSub(); }
-
-    function clearLogs() {
-      confirmAction({
-        title: 'Очистить журнал логов?',
-        text: 'Все сохраненные логи бота будут удалены из памяти.',
-        danger: true,
-        confirmText: 'Очистить',
-        icon: 'trash',
-        onConfirm: async () => {
-          await api('/api/admin/logs/clear', { method: 'POST' });
-          toast('Логи очищены', 'success');
-          renderAdminSub();
-        }
-      });
-    }
-
     async function renderAdminSub() {
       const el = document.getElementById('admin-sub-content');
       if (!el) return;
 
       if (ADMIN_SUB === 'users') {
         try {
-          const d = await api('/api/admin/users');
-          ADMIN_DATA = d;
+          const q = `page=${ADM_USERS_PAGE}&limit=${ADM_USERS_LIMIT}&status=${ADM_USER_FILTER === 'all' ? '' : ADM_USER_FILTER}&role=${ADM_ROLE_FILTER}&search=${encodeURIComponent(ADM_SEARCH)}`;
+          const d = await api('/api/admin/users?' + q);
           const allUsers = d.users || [];
-          const pending = allUsers.filter(u => u.status === 'pending');
-          const approved = allUsers.filter(u => u.status === 'approved');
-          const blocked = allUsers.filter(u => u.status === 'blocked');
-
-          let filtered = allUsers;
-          if (USER_FILTER === 'pending') filtered = pending;
-          else if (USER_FILTER === 'approved') filtered = approved;
-          else if (USER_FILTER === 'blocked') filtered = blocked;
+          const total = d.total || allUsers.length;
 
           el.innerHTML = `
             <div class="card" style="padding:12px 14px;margin-bottom:12px">
               <div class="row">
-                <div class="muted">Лимит: <b>${d.approved} / ${d.max_users}</b> юзеров</div>
+                <div class="muted">Одобрено: <b>${d.approved} / ${d.max_users}</b> юзеров</div>
                 <div style="display:flex;gap:6px">
                   <button class="act ghost btn-sm" onclick="addUserWhitelistModal()">${ic('plus', 'ic-sm')} Вайтлист</button>
-                  ${pending.length ? `<button class="act primary btn-sm" onclick="approveAllPending()">${ic('check', 'ic-sm')} Одобрить все (${pending.length})</button>` : ''}
+                  <button class="act primary btn-sm" onclick="approveAllPending()">${ic('check', 'ic-sm')} Одобрить все</button>
                 </div>
               </div>
             </div>
 
-            <div class="modes" style="margin-bottom:12px">
-              <button class="act ${USER_FILTER === 'all' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('all')">Все (${allUsers.length})</button>
-              <button class="act ${USER_FILTER === 'pending' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('pending')">Ожидают (${pending.length})</button>
-              <button class="act ${USER_FILTER === 'approved' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('approved')">Одобрены (${approved.length})</button>
-              <button class="act ${USER_FILTER === 'blocked' ? 'primary' : 'ghost'} btn-sm" onclick="setUserFilter('blocked')">Блок (${blocked.length})</button>
+            <div class="card" style="padding:8px 12px;margin-bottom:10px">
+              <div class="row" style="gap:8px">
+                ${ic('search')}
+                <input placeholder="Поиск по ID, имени, @username…" value="${esc(ADM_SEARCH)}" oninput="ADM_SEARCH=this.value;renderAdminSub()" style="border:none;background:none;padding:4px">
+              </div>
             </div>
 
-            ${filtered.map(u => `
+            <div class="modes">
+              <button class="act ${ADM_USER_FILTER === 'all' ? 'primary' : 'ghost'} btn-sm" onclick="ADM_USER_FILTER='all';ADM_USERS_PAGE=1;renderAdminSub()">Все</button>
+              <button class="act ${ADM_USER_FILTER === 'pending' ? 'primary' : 'ghost'} btn-sm" onclick="ADM_USER_FILTER='pending';ADM_USERS_PAGE=1;renderAdminSub()">Ожидают</button>
+              <button class="act ${ADM_USER_FILTER === 'approved' ? 'primary' : 'ghost'} btn-sm" onclick="ADM_USER_FILTER='approved';ADM_USERS_PAGE=1;renderAdminSub()">Одобрены</button>
+              <button class="act ${ADM_USER_FILTER === 'blocked' ? 'primary' : 'ghost'} btn-sm" onclick="ADM_USER_FILTER='blocked';ADM_USERS_PAGE=1;renderAdminSub()">Блок</button>
+            </div>
+
+            ${allUsers.map(u => `
               <div class="card" style="margin-bottom:10px">
                 <div class="row">
                   <div>
                     <div class="subj-name">${esc(u.name || u.username || u.tg_id)}</div>
                     <div class="muted" style="margin-top:2px;font-size:12px">
                       @${esc(u.username || 'нет')} · ID: <b>${u.tg_id}</b>
-                      ${u.narxoz_username ? ` · <span style="color:var(--text-1)">${esc(u.narxoz_username)}</span>` : ''}
+                      ${u.narxoz_username ? ` · <span style="color:var(--text)">${esc(u.narxoz_username)}</span>` : ''}
                     </div>
                   </div>
-                  <span class="badge ${u.status === 'approved' ? 'b-green' : (u.status === 'pending' ? 'b-amber' : 'b-red')}">
-                    ${u.status === 'approved' ? 'Одобрен' : (u.status === 'pending' ? 'Ожидает' : 'Заблокирован')}
-                  </span>
+                  <div style="text-align:right">
+                    ${roleBadge(u.role)}
+                  </div>
                 </div>
                 <div class="acts" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+                  <button class="act ghost btn-sm" onclick='openRoleModal(${JSON.stringify(u)})'>${ic('star')} Роль</button>
+                  <button class="act ghost btn-sm" onclick='openPermsModal(${JSON.stringify(u)})'>${ic('settings')} Права</button>
                   ${u.status !== 'approved' ? `<button class="act primary btn-sm" onclick='admAction("approve", ${u.tg_id})'>${ic('check')} Одобрить</button>` : ''}
                   ${u.status !== 'blocked' ? `<button class="act ghost btn-sm" onclick='admAction("block", ${u.tg_id})'>${ic('x')} Блок</button>` : ''}
-                  <button class="act danger btn-sm" onclick='admDelete(${u.tg_id})'>${ic('trash')} Удалить</button>
+                  <button class="act danger btn-sm" onclick='admDelete(${u.tg_id})'>${ic('trash')}</button>
                 </div>
               </div>
-            `).join('') || `<div class="empty">В этой категории нет пользователей</div>`}
+            `).join('') || `<div class="empty">Пользователи не найдены</div>`}
+
+            ${renderPagination(total, ADM_USERS_PAGE, ADM_USERS_LIMIT, 'setAdminUserPage')}
           `;
         } catch (e) { el.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; }
+      } else if (ADMIN_SUB === 'settings') {
+        el.innerHTML = `
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('layers')} Режим работы системы (System Mode)</div>
+            <div class="muted" style="margin-bottom:12px">Выберите текущий режим функционирования бота:</div>
+            <div class="modes">
+              <button class="act ${ME.system_mode === 'registration' ? 'primary' : 'ghost'} btn-sm" onclick="saveSystemMode('registration')">Регистрация</button>
+              <button class="act ${ME.system_mode === 'add_drop' ? 'primary' : 'ghost'} btn-sm" onclick="saveSystemMode('add_drop')">Add / Drop</button>
+              <button class="act ${ME.system_mode === 'calendar_only' ? 'primary' : 'ghost'} btn-sm" onclick="saveSystemMode('calendar_only')">Календарь</button>
+              <button class="act ${ME.system_mode === 'maintenance' ? 'primary' : 'ghost'} btn-sm" onclick="saveSystemMode('maintenance')">Тех. работы</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('settings')} Системные идентификаторы Narxoz</div>
+            <label class="f">System Calendar Event Type ID
+              <input id="set-cal-id" value="${esc(ME.system_calendar_event_type_id || '90')}">
+            </label>
+            <label class="f">Add / Drop Event Type ID
+              <input id="set-ad-id" value="${esc(ME.add_drop_event_type_id || '93')}">
+            </label>
+            <button class="act primary btn-sm" onclick="saveEventIds()">Сохранить ID событий</button>
+          </div>
+
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('calendar')} Академический календарь</div>
+            <label class="f">Начало семестра<input id="ac-start" type="date" value="${esc(ME.acad_start || '')}"></label>
+            <label class="f">Конец семестра<input id="ac-end" type="date" value="${esc(ME.acad_end || '')}"></label>
+            <div class="acts">
+              <button class="act primary btn-sm" onclick="saveCalendar()">Сохранить даты</button>
+              ${(ME.acad_start || ME.acad_end) ? `<button class="act danger btn-sm" onclick="delCalendar()">Очистить</button>` : ''}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">${ic('user')} Лимит пользователей</div>
+            <div class="row" style="gap:8px">
+              <input id="ad-max" type="number" value="${ME.max_users || 50}" style="width:100px">
+              <button class="act primary btn-sm" onclick="saveMax()">Сохранить лимит</button>
+            </div>
+          </div>
+        `;
+      } else if (ADMIN_SUB === 'audit') {
+        try {
+          const q = `page=${ADM_AUDIT_PAGE}&limit=20`;
+          const d = await api('/api/admin/audit?' + q);
+          const logs = d.logs || [];
+          const total = d.total || logs.length;
+
+          el.innerHTML = `
+            <div class="row" style="margin-bottom:12px">
+              <div style="font-weight:800;font-size:15px">${ic('shield')} Журнал аудита & Safe Rollback</div>
+              <button class="act ghost btn-sm" onclick="renderAdminSub()">${ic('sparkle','ic-sm')} Обновить</button>
+            </div>
+
+            ${logs.map(l => {
+              const isRoll = l.action.includes('rollback');
+              const isSwap = l.action.includes('swap');
+              const isDrop = l.action.includes('drop');
+              const badgeCls = isRoll ? 'b-amber' : (isDrop ? 'b-red' : 'b-green');
+              return `
+                <div class="card" style="background:var(--surface-2);margin-bottom:8px;padding:10px 12px">
+                  <div class="row">
+                    <span class="badge ${badgeCls}">${esc(l.action)}</span>
+                    <span class="muted" style="font-size:11px">${esc(l.created_at || '')}</span>
+                  </div>
+                  <div style="margin-top:6px;font-size:12.5px">
+                    <b>${esc(l.user_name || 'Юзер')}</b> (ID: ${l.tg_id}): ${esc(l.details || '')}
+                  </div>
+                </div>
+              `;
+            }).join('') || `<div class="empty">Записей аудита пока нет</div>`}
+
+            ${renderPagination(total, ADM_AUDIT_PAGE, 20, 'setAdminAuditPage')}
+          `;
+        } catch (e) { el.innerHTML = `<div class="empty">Ошибка аудита: ${esc(e.message)}</div>`; }
+      } else if (ADMIN_SUB === 'logs') {
+        try {
+          const q = `page=${ADM_LOGS_PAGE}&limit=25&level=${encodeURIComponent(LOG_FILTER)}`;
+          const d = await api('/api/admin/logs?' + q);
+          const logs = d.logs || [];
+          const total = d.total || logs.length;
+
+          el.innerHTML = `
+            <div class="card" style="padding:12px 14px;margin-bottom:12px">
+              <div class="row">
+                <div class="muted">Логов: <b>${total}</b></div>
+                <div style="display:flex;gap:6px">
+                  <button class="act ghost btn-sm" onclick="renderAdminSub()">${ic('sparkle', 'ic-sm')} Обновить</button>
+                  <button class="act danger btn-sm" onclick="clearLogs()">${ic('trash', 'ic-sm')} Очистить</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="modes" style="margin-bottom:12px">
+              <button class="act ${!LOG_FILTER ? 'primary' : 'ghost'} btn-sm" onclick="LOG_FILTER='';ADM_LOGS_PAGE=1;renderAdminSub()">Все</button>
+              <button class="act ${LOG_FILTER === 'ERROR' ? 'primary' : 'ghost'} btn-sm" onclick="LOG_FILTER='ERROR';ADM_LOGS_PAGE=1;renderAdminSub()">🚨 Ошибки</button>
+              <button class="act ${LOG_FILTER === 'WARNING' ? 'primary' : 'ghost'} btn-sm" onclick="LOG_FILTER='WARNING';ADM_LOGS_PAGE=1;renderAdminSub()">⚠️ Варнинги</button>
+              <button class="act ${LOG_FILTER === 'INFO' ? 'primary' : 'ghost'} btn-sm" onclick="LOG_FILTER='INFO';ADM_LOGS_PAGE=1;renderAdminSub()">✅ Инфо</button>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:8px">
+              ${logs.map(l => {
+                const isErr = l.level === 'ERROR';
+                const isWarn = l.level === 'WARNING';
+                return `
+                  <div class="card" style="padding:10px 12px;margin:0;border-left:3px solid ${isErr ? 'var(--danger)' : (isWarn ? 'var(--warning)' : 'var(--accent)')}">
+                    <div class="row" style="margin-bottom:4px">
+                      <span class="badge ${isErr ? 'b-red' : (isWarn ? 'b-amber' : 'b-green')}" style="font-size:10.5px">${l.level}</span>
+                      <span class="muted" style="font-size:11px">${esc(l.time || '')}</span>
+                    </div>
+                    <div style="font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all">${esc(l.msg || '')}</div>
+                  </div>
+                `;
+              }).join('') || `<div class="empty">Логов по фильтру нет</div>`}
+            </div>
+
+            ${renderPagination(total, ADM_LOGS_PAGE, 25, 'setAdminLogsPage')}
+          `;
+        } catch (e) { el.innerHTML = `<div class="empty">Ошибка логов: ${esc(e.message)}</div>`; }
+      } else if (ADMIN_SUB === 'broadcast') {
+        el.innerHTML = `
+          <div class="card">
+            <div class="subj-name" style="margin-bottom:8px">Таргетированная рассылка</div>
+            <label class="f">Получатели (Роль)
+              <select id="bc-role">
+                <option value="">Все пользователи</option>
+                <option value="student">Только студенты</option>
+                <option value="vip">Только VIP</option>
+                <option value="support">Служба поддержки</option>
+                <option value="admin">Администраторы</option>
+              </select>
+            </label>
+            <label class="f">Текст объявления
+              <textarea id="bc-text" rows="4" placeholder="Текст сообщения…"></textarea>
+            </label>
+            <button class="act primary" onclick="sendBroadcast()">Отправить рассылку</button>
+          </div>
+        `;
       } else if (ADMIN_SUB === 'metrics') {
         try {
           const m = await api('/api/admin/metrics');
@@ -2071,95 +2578,119 @@
               <div class="muted">Аптайм: <b>${esc(m.uptime)}</b> · Проверок: <b>${m.checks}</b></div>
             </div>
           `;
-        } catch (e) { el.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`; }
-      } else if (ADMIN_SUB === 'logs') {
-        try {
-          const d = await api('/api/admin/logs?level=' + encodeURIComponent(LOG_FILTER || ''));
-          const logs = d.logs || [];
-          el.innerHTML = `
-            <div class="card" style="padding:12px 14px;margin-bottom:12px">
-              <div class="row">
-                <div class="muted">Записей в журнале: <b>${logs.length}</b></div>
-                <div style="display:flex;gap:6px">
-                  <button class="act ghost btn-sm" onclick="renderAdminSub()">${ic('sparkle', 'ic-sm')} Обновить</button>
-                  <button class="act danger btn-sm" onclick="clearLogs()">${ic('trash', 'ic-sm')} Очистить</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="modes" style="margin-bottom:12px">
-              <button class="act ${!LOG_FILTER ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('')">Все</button>
-              <button class="act ${LOG_FILTER === 'ERROR' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('ERROR')">🚨 Ошибки</button>
-              <button class="act ${LOG_FILTER === 'WARNING' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('WARNING')">⚠️ Предупреждения</button>
-              <button class="act ${LOG_FILTER === 'INFO' ? 'primary' : 'ghost'} btn-sm" onclick="setLogFilter('INFO')">✅ Инфо / Успех</button>
-            </div>
-
-            <div style="display:flex;flex-direction:column;gap:8px">
-              ${logs.map(l => {
-                const isErr = l.level === 'ERROR';
-                const isWarn = l.level === 'WARNING';
-                const badgeCls = isErr ? 'b-red' : (isWarn ? 'b-amber' : 'b-green');
-                const icon = isErr ? '🚨' : (isWarn ? '⚠️' : '✅');
-                return `
-                  <div class="card" style="padding:10px 12px;margin:0;border-left:3px solid ${isErr ? 'var(--danger)' : (isWarn ? 'var(--warning)' : 'var(--accent)')}">
-                    <div class="row" style="margin-bottom:4px">
-                      <span class="badge ${badgeCls}" style="font-size:10.5px">${icon} ${l.level}</span>
-                      <span class="muted" style="font-size:11px">${esc(l.time || '')}</span>
-                    </div>
-                    <div style="font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;color:var(--text-1)">${esc(l.msg || '')}</div>
-                  </div>
-                `;
-              }).join('') || `<div class="empty">Логов по выбранному фильтру нет</div>`}
-            </div>
-          `;
-        } catch (e) { el.innerHTML = `<div class="empty">Ошибка загрузки логов: ${esc(e.message)}</div>`; }
-      } else if (ADMIN_SUB === 'broadcast') {
-        el.innerHTML = `
-          <div class="card">
-            <div class="subj-name" style="margin-bottom:8px">Рассылка всем пользователям</div>
-            <label class="f">Текст объявления
-              <textarea id="bc-text" rows="4" placeholder="Текст сообщения…"></textarea>
-            </label>
-            <button class="act primary" onclick="sendBroadcast()">Отправить рассылку</button>
-          </div>
-        `;
-      } else {
-        el.innerHTML = `
-          <div class="card">
-            <div class="subj-name" style="margin-bottom:8px">Академический календарь</div>
-            <label class="f">Начало семестра<input id="ac-start" type="date" value="${esc(ME.acad_start || '')}"></label>
-            <label class="f">Конец семестра<input id="ac-end" type="date" value="${esc(ME.acad_end || '')}"></label>
-            <div class="acts">
-              <button class="act primary btn-sm" onclick="saveCalendar()">Сохранить даты</button>
-              ${(ME.acad_start || ME.acad_end) ? `<button class="act danger btn-sm" onclick="delCalendar()">Очистить</button>` : ''}
-            </div>
-          </div>
-          <div class="card">
-            <div class="subj-name" style="margin-bottom:8px">Режим календаря (закрытие записи)</div>
-            <div class="row">
-              <div class="muted">Сейчас: <b>${ME.reg_closed ? 'Только просмотр' : 'Слежка активна'}</b></div>
-              <button class="act ${ME.reg_closed ? 'primary' : 'ghost'} btn-sm" onclick="toggleRegMode()">
-                ${ME.reg_closed ? 'Включить слежку' : 'Закрыть запись'}
-              </button>
-            </div>
-          </div>
-          <div class="card">
-            <div class="subj-name" style="margin-bottom:8px">Лимит пользователей</div>
-            <div class="row" style="gap:8px">
-              <input id="ad-max" type="number" value="${ME.max_users || 50}" style="width:100px">
-              <button class="act primary btn-sm" onclick="saveMax()">Сохранить лимит</button>
-            </div>
-          </div>
-        `;
+        } catch (e) { el.innerHTML = `<div class="empty">Ошибка метрик: ${esc(e.message)}</div>`; }
       }
+    }
+
+    function setAdminUserPage(p) { ADM_USERS_PAGE = p; renderAdminSub(); }
+    function setAdminAuditPage(p) { ADM_AUDIT_PAGE = p; renderAdminSub(); }
+    function setAdminLogsPage(p) { ADM_LOGS_PAGE = p; renderAdminSub(); }
+
+    function openRoleModal(user) {
+      openModal(`
+        <div class="row" style="margin-bottom:12px">
+          <div class="subj-name" style="font-size:16px">Роль: ${esc(user.name || user.tg_id)}</div>
+          <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+        </div>
+        <div class="muted" style="margin-bottom:12px">Текущая роль: <b>${user.role || 'student'}</b></div>
+        <label class="f">Назначить новую роль:
+          <select id="user-new-role">
+            <option value="student" ${user.role === 'student' ? 'selected' : ''}>🎓 Студент (student)</option>
+            <option value="vip" ${user.role === 'vip' ? 'selected' : ''}>⭐ VIP (vip — приоритетная очередь)</option>
+            <option value="support" ${user.role === 'support' ? 'selected' : ''}>🎧 Поддержка (support)</option>
+            <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>🛡 Администратор (admin)</option>
+            <option value="restricted" ${user.role === 'restricted' ? 'selected' : ''}>🚫 Ограничен (restricted)</option>
+          </select>
+        </label>
+        <button class="act primary" style="width:100%;margin-top:10px" onclick="saveUserRole(${user.tg_id})">Сохранить роль</button>
+      `);
+    }
+
+    async function saveUserRole(tg_id) {
+      const r = document.getElementById('user-new-role').value;
+      try {
+        await api('/api/admin/user/role', { method: 'POST', body: JSON.stringify({ tg_id, role: r }) });
+        toast('Роль успешно обновлена!', 'success');
+        closeModal();
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function openPermsModal(user) {
+      const p = user.permissions || {};
+      openModal(`
+        <div class="row" style="margin-bottom:12px">
+          <div class="subj-name" style="font-size:16px">Права: ${esc(user.name || user.tg_id)}</div>
+          <button class="act ghost btn-sm" onclick="closeModal()">${ic('x')}</button>
+        </div>
+        
+        <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
+          <div class="row">
+            <div><b>Авто-запись</b><br><span class="muted" style="font-size:11.5px">Разрешить автоматический захват мест</span></div>
+            <label class="switch"><input type="checkbox" id="p-autoreg" ${p.can_autoreg ? 'checked' : ''}><span class="slider"></span></label>
+          </div>
+          <div class="row">
+            <div><b>Слежка за потоками</b><br><span class="muted" style="font-size:11.5px">Создание и запуск целей</span></div>
+            <label class="switch"><input type="checkbox" id="p-watch" ${p.can_watch ? 'checked' : ''}><span class="slider"></span></label>
+          </div>
+          <div class="row">
+            <div><b>Add / Drop операции</b><br><span class="muted" style="font-size:11.5px">Safe Swap и снятие предметов</span></div>
+            <label class="switch"><input type="checkbox" id="p-adddrop" ${p.can_add_drop ? 'checked' : ''}><span class="slider"></span></label>
+          </div>
+          <div class="row">
+            <div><b>Приоритетная очередь (Fast Check)</b><br><span class="muted" style="font-size:11.5px">Проверка в начале цикла</span></div>
+            <label class="switch"><input type="checkbox" id="p-fast" ${p.fast_check ? 'checked' : ''}><span class="slider"></span></label>
+          </div>
+          <label class="f" style="margin-top:6px">Максимум активных целей
+            <input type="number" id="p-maxtargets" value="${p.max_targets || 5}">
+          </label>
+        </div>
+
+        <button class="act primary" style="width:100%" onclick="saveUserPerms(${user.tg_id})">Сохранить права</button>
+      `);
+    }
+
+    async function saveUserPerms(tg_id) {
+      const perms = {
+        can_autoreg: document.getElementById('p-autoreg').checked,
+        can_watch: document.getElementById('p-watch').checked,
+        can_add_drop: document.getElementById('p-adddrop').checked,
+        fast_check: document.getElementById('p-fast').checked,
+        max_targets: parseInt(document.getElementById('p-maxtargets').value) || 5
+      };
+      try {
+        await api('/api/admin/user/permissions', { method: 'POST', body: JSON.stringify({ tg_id, permissions: perms }) });
+        toast('Права пользователя обновлены!', 'success');
+        closeModal();
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
+    }
+
+    async function saveSystemMode(m) {
+      try {
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ system_mode: m }) });
+        ME.system_mode = m;
+        store.clearApi();
+        toast('Режим системы изменен на ' + m, 'success');
+        renderAdminSub();
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
+    }
+
+    async function saveEventIds() {
+      const calId = document.getElementById('set-cal-id').value;
+      const adId = document.getElementById('set-ad-id').value;
+      try {
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ system_calendar_event_type_id: calId, add_drop_event_type_id: adId }) });
+        toast('Event Type ID сохранены!', 'success');
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     async function admAction(act, id) {
       try {
         await api('/api/admin/' + act, { method: 'POST', body: JSON.stringify({ tg_id: id }) });
-        toast('Успешно');
+        toast('Успешно', 'success');
         renderAdminSub();
-      } catch (e) { toast('Ошибка: ' + e.message); }
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     function admDelete(id) {
@@ -2218,14 +2749,15 @@
 
     function sendBroadcast() {
       const t = (document.getElementById('bc-text')?.value || '').trim();
+      const role = document.getElementById('bc-role')?.value || '';
       if (!t) return toast('Введите текст рассылки', 'warn');
       confirmAction({
         title: 'Отправить рассылку?',
-        text: 'Сообщение будет отправлено всем зарегистрированным пользователям бота.',
+        text: role ? `Рассылка будет отправлена только пользователям с ролью «${role}».` : 'Сообщение получат ВСЕ пользователи бота.',
         confirmText: 'Отправить',
         icon: 'bell',
         onConfirm: async () => {
-          const r = await api('/api/admin/broadcast', { method: 'POST', body: JSON.stringify({ text: t }) });
+          const r = await api('/api/admin/broadcast', { method: 'POST', body: JSON.stringify({ text: t, role }) });
           toast('Рассылка отправлена: ' + (r.sent || 0), 'success');
           document.getElementById('bc-text').value = '';
         }
@@ -2260,17 +2792,6 @@
       });
     }
 
-    async function toggleRegMode() {
-      const next = !ME.reg_closed;
-      try {
-        await api('/api/admin/regmode', { method: 'POST', body: JSON.stringify({ closed: next }) });
-        ME.reg_closed = next;
-        store.clearApi();
-        toast(next ? 'Режим календаря включен' : 'Слежка активна', 'success');
-        renderAdminSub();
-      } catch (err) { toast('Ошибка: ' + err.message, 'error'); }
-    }
-
     async function saveMax() {
       const v = document.getElementById('ad-max').value;
       try {
@@ -2278,6 +2799,21 @@
         ME.max_users = parseInt(v) || 0;
         toast('Лимит сохранен', 'success');
       } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function clearLogs() {
+      confirmAction({
+        title: 'Очистить журнал логов?',
+        text: 'Все сохраненные логи бота будут удалены из памяти.',
+        danger: true,
+        confirmText: 'Очистить',
+        icon: 'trash',
+        onConfirm: async () => {
+          await api('/api/admin/logs/clear', { method: 'POST' });
+          toast('Логи очищены', 'success');
+          renderAdminSub();
+        }
+      });
     }
 
     // ============================================================
@@ -2340,18 +2876,19 @@
     async function doRegister() {
       const u = (document.getElementById('lg-email')?.value || '').trim();
       const p = document.getElementById('lg-pass')?.value || '';
-      if (!u || !p) return toast('Заполните логин и пароль');
+      if (!u || !p) return toast('Заполните логин и пароль', 'warn');
       toast('Проверяю данные…');
       try {
         await api('/api/request-access', { method: 'POST', body: JSON.stringify({ narxoz_username: u, narxoz_password: p }) });
-        toast('Заявка отправлена!');
+        toast('Заявка отправлена!', 'success');
         gate();
-      } catch (e) { toast('Ошибка: ' + e.message); }
+      } catch (e) { toast('Ошибка: ' + e.message, 'error'); }
     }
 
     const LOADERS = {
       home: loadHome,
       subjects: loadSubjects,
+      adddrop: loadAddDrop,
       my: loadMy,
       plan: loadPlan,
       targets: loadTargets,

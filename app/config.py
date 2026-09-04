@@ -57,6 +57,9 @@ ADMIN_ID = env("ADMIN_ID")                   # можно задать явно;
 SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
     "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
 )
+ADD_DROP_EVENT_TYPE_ID = env(
+    "ADD_DROP_EVENT_TYPE_ID", SYSTEM_CALENDAR_EVENT_TYPE_ID
+)
 
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
@@ -67,6 +70,52 @@ CACHE_TTL = float(env("CACHE_TTL", "60"))
 TZ_OFFSET = float(env("TZ_OFFSET", "5"))      # Казахстан = UTC+5; крутится под свой сервер
 REMIND_MIN = int(env("REMIND_MIN", "15"))     # за сколько минут напоминать о паре
 SCHED_TTL = float(env("SCHED_TTL", "1800"))   # кэш расписания для напоминаний
+
+# ============================================================
+# РОЛИ И СИСТЕМА ПРАВ (RBAC)
+# ============================================================
+
+ROLES = {
+    "owner": {"title": "Владелец", "badge": "👑 Owner", "level": 100},
+    "admin": {"title": "Администратор", "badge": "🛡 Admin", "level": 80},
+    "support": {"title": "Поддержка", "badge": "🎧 Support", "level": 50},
+    "vip": {"title": "VIP Студент", "badge": "⭐ VIP", "level": 30},
+    "student": {"title": "Студент", "badge": "🎓 Студент", "level": 10},
+    "restricted": {"title": "Ограниченный", "badge": "🔒 Гость", "level": 0},
+}
+
+ROLE_DEFAULTS = {
+    "owner": {
+        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_support": True, "max_targets": 50, "fast_check": True, "manage_users": True,
+        "manage_settings": True, "manage_broadcast": True, "manage_tickets": True, "manage_roles": True
+    },
+    "admin": {
+        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_support": True, "max_targets": 30, "fast_check": True, "manage_users": True,
+        "manage_settings": True, "manage_broadcast": True, "manage_tickets": True, "manage_roles": True
+    },
+    "support": {
+        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_support": True, "max_targets": 10, "fast_check": False, "manage_users": False,
+        "manage_settings": False, "manage_broadcast": False, "manage_tickets": True, "manage_roles": False
+    },
+    "vip": {
+        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_support": True, "max_targets": 20, "fast_check": True, "manage_users": False,
+        "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
+    },
+    "student": {
+        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_support": True, "max_targets": 5, "fast_check": False, "manage_users": False,
+        "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
+    },
+    "restricted": {
+        "can_autoreg": False, "can_watch": False, "can_add_drop": False, "can_plan": False,
+        "can_support": True, "max_targets": 0, "fast_check": False, "manage_users": False,
+        "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
+    },
+}
 
 WEBAPP_URL = env("WEBAPP_URL")
 HTTP_PORT = int(env("HTTP_PORT", "8080"))
