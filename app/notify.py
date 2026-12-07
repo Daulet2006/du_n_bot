@@ -134,6 +134,7 @@ def set_bot_commands():
         {"command": "my", "description": "Мои записанные предметы и группы"},
         {"command": "schedule", "description": "Расписание на сегодня"},
         {"command": "week", "description": "Расписание на неделю"},
+        {"command": "free", "description": "Открытые периоды и свободные места"},
         {"command": "targets", "description": "Мои активные слежки"},
         {"command": "login", "description": "Вход / регистрация (du.narxoz.kz)"},
         {"command": "status", "description": "Статус аккаунта и слежек"},
@@ -147,7 +148,6 @@ def set_bot_commands():
             {"command": "pending", "description": "Заявки на доступ"},
             {"command": "role", "description": "Роль: /role <id> <role>"},
             {"command": "roles", "description": "Статистика по ролям"},
-            {"command": "mode", "description": "Режим: /mode <reg|cal|maint>"},
             {"command": "approve", "description": "Одобрить: /approve <id>"},
             {"command": "block", "description": "Заблокировать: /block <id>"},
             {"command": "add", "description": "Вайтлист: /add @username"},
@@ -469,11 +469,8 @@ def status_text():
     up = time.time() - STATE["start_time"]
     approved = count_approved()
     max_u = setting_get("max_users", MAX_USERS_DEFAULT)
-    mode = setting_get("system_mode", "registration")
-    mode_titles = {"registration": "Слежка за потоками", "calendar_only": "Календарь (только просмотр)", "maintenance": "Техобслуживание"}
     lines = [
         "Статус системы:",
-        f"Режим: {mode_titles.get(mode, mode)}",
         f"Аптайм: {fmt_dur(up)}",
         f"Проверок: {STATE['checks']}",
         f"Пользователи: {approved} из {max_u} одобрено",
@@ -852,6 +849,18 @@ def _handle_update(upd):
             notify_user(sender, f"Не удалось загрузить данные: {e}")
         return
 
+    if cmd in ("free", "periods"):
+        auth = get_auth_for(sender)   # None, если доступ не одобрен
+        if not auth:
+            notify_user(sender, "Сначала войдите в систему: /login или откройте /app")
+            return
+        try:
+            from services import overview_text
+            notify_user(sender, overview_text(auth), dedup=False)
+        except Exception as e:
+            notify_user(sender, f"Не удалось загрузить данные: {e}")
+        return
+
     if cmd in ("schedule", "today"):
         rec = user_get(sender)
         is_app = bool(is_owner(sender) or (rec and rec["status"] == "approved"))
@@ -937,6 +946,7 @@ def _handle_update(upd):
                 "/my — мои записанные предметы, группы и аудитории\n"
                 "/schedule — расписание занятий на сегодня\n"
                 "/week — расписание на всю неделю (Пн-Сб)\n"
+                "/free — открытые периоды и свободные места\n"
                 "/targets — активные слежки за местами\n"
                 "/login — вход / регистрация через du.narxoz.kz\n"
                 "/cancel — отмена диалога входа\n"
@@ -970,24 +980,6 @@ def _handle_update(upd):
         else:
             ok, msg = admin_set_perm(parts[0], parts[1], parts[2] in ("1", "true", "yes", "on"))
             notify(f"{'✅' if ok else '⚠️'} {msg}")
-    elif cmd in ("mode", "regmode"):
-        m = arg.strip().lower()
-        valid = {"reg": "registration", "registration": "registration",
-                 "cal": "calendar_only", "calendar": "calendar_only",
-                 "maint": "maintenance", "maintenance": "maintenance"}
-        if m in valid:
-            new_mode = valid[m]
-            setting_set("system_mode", new_mode)
-            if new_mode == "calendar_only":
-                config.REG_CLOSED = True
-                setting_set("reg_closed", "1")
-            else:
-                config.REG_CLOSED = False
-                setting_set("reg_closed", "0")
-            notify(f"✅ Глобальный режим системы изменен на: {new_mode}")
-        else:
-            cur_m = setting_get("system_mode", "registration")
-            notify(f"Текущий режим системы: {cur_m}\nИспользование: /mode <reg | cal | maint>")
     elif cmd in ("logs", "log", "journal"):
         lvl = arg.strip().upper()
         if lvl in ("ERR", "ERROR", "ERRORS"):
@@ -1074,6 +1066,7 @@ def _handle_update(upd):
             "/my — мои записанные предметы и потоки\n"
             "/schedule — расписание занятий на сегодня\n"
             "/week — расписание на неделю\n"
+            "/free — открытые периоды и свободные места\n"
             "/targets — активные слежки за местами\n"
             "/login — вход через du.narxoz.kz\n"
             "/status — статус системы, роли и слежек\n"
@@ -1084,7 +1077,6 @@ def _handle_update(upd):
             "/role <id> <role> — назначить роль (owner/admin/vip/student/support/restricted)\n"
             "/roles — статистика пользователей по ролям\n"
             "/perm <id> <perm> <1|0> — настроить персональные права\n"
-            "/mode <reg|cal|maint> — режим работы бота\n"
             "/approve <id> — одобрить доступ\n"
             "/block <id> — заблокировать\n"
             "/add @username — добавить в вайтлист\n"

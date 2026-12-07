@@ -158,7 +158,7 @@ _cache_lock = threading.Lock()
 
 def cached(key, producer, ttl=None):
     if ttl is None:
-        ttl = 86400 if config.REG_CLOSED else CACHE_TTL
+        ttl = CACHE_TTL
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)

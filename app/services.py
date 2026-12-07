@@ -122,6 +122,44 @@ def nns_set(tg_id, on):
     setting_set(f"newstreams:{tg_id}", "1" if on else "0")
 
 
+DAY_SHORT = {"MONDAY": "Пн", "TUESDAY": "Вт", "WEDNESDAY": "Ср", "THURSDAY": "Чт",
+             "FRIDAY": "Пт", "SATURDAY": "Сб", "SUNDAY": "Вс"}
+
+
+def overview(auth, periods=None):
+    """Что открыто прямо сейчас и где есть места — всё берётся из Narxoz, без настроек."""
+    subjects = []
+    for s, streams in fetch_all_streams(auth, all_subjects(auth)):
+        busy = user_busy(auth, s["subject_id"])
+        free = []
+        for x in streams:
+            students, capacity, left = stream_seats(x)
+            if left <= 0 or x.get("id") == s.get("current_stream_id"):
+                continue
+            slots = schedule_slots(x)
+            free.append({"code": x.get("code"), "teacher": teacher_name(x), "free": left,
+                         "students": students, "capacity": capacity,
+                         "time": ", ".join(f"{DAY_SHORT.get(d.upper(), d)} {t}" for d, t, _r, _b in slots),
+                         "conflict": conflict_names(_slot_minutes(slots), busy)})
+        free.sort(key=lambda f: (bool(f["conflict"]), -f["free"]))
+        subjects.append({"name": s["name"], "total": len(streams), "free": free})
+    return {"periods": open_periods(auth) if periods is None else periods, "subjects": subjects}
+
+
+def overview_text(auth, periods=None):
+    data = overview(auth, periods)
+    lines = ["Открыто сейчас: " + (", ".join(data["periods"]) or "ничего")]
+    for s in data["subjects"]:
+        lines.append(f"\n📘 {s['name']} — со свободными местами {len(s['free'])} из {s['total']}")
+        for f in s["free"]:
+            lines.append(f"• {f['code'] or '—'}: своб.{f['free']} ({f['students']}/{f['capacity']})"
+                         f" · {f['teacher'] or 'преподаватель не указан'}"
+                         + (f" · {f['time']}" if f["time"] else "")
+                         + (" · ⚠️ пересечение" if f["conflict"] else ""))
+    text = "\n".join(lines)
+    return text if len(text) <= 4000 else text[:3950] + "\n… остальное в /app"
+
+
 FREE_SEATS = {}   # (tg_id, stream_id) -> свободных мест на прошлом скане
 
 
@@ -137,8 +175,14 @@ def notify_periods(auth, tg_id):
     if now_open == was:
         return
     setting_set(key, json.dumps(now_open, ensure_ascii=False))
-    for name in set(now_open) - set(was):
-        notify_user(tg_id, f"📢 Открылся период: {name}. Сайт: du.narxoz.kz")
+    opened = sorted(set(now_open) - set(was))
+    if opened:
+        try:
+            summary = "\n\n" + overview_text(auth, now_open)
+        except Exception as e:                 # сводка не должна съесть само уведомление
+            log.warning("[user %s] сводка: %s", tg_id, str(e)[:120])
+            summary = ""
+        notify_user(tg_id, f"📢 Открылся период: {', '.join(opened)}. Сайт: du.narxoz.kz{summary}"[:4090])
     for name in set(was) - set(now_open):
         notify_user(tg_id, f"🔒 Закрылся период: {name}.")
 

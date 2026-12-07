@@ -224,7 +224,6 @@ _pool = ThreadPoolExecutor(max_workers=int(env("FETCH_WORKERS", "16")))
 
 AUTH = None       # владелец (env-учётка) — устанавливается в main()
 OWNER_ID = None   # числовой Telegram id владельца — устанавливается в main()
-REG_CLOSED = False   # режим календаря: регистрация закрыта, Narxoz не опрашиваем
 
 STATE = {
     "start_time": time.time(),

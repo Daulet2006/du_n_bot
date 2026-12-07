@@ -28,7 +28,7 @@ from notify import (admin_approve, admin_block, admin_preapprove, admin_set_perm
 from metrics import record_request, request_stats, server_metrics
 from services import (FEATURES, _throttle_hit, api_my, api_plan,
                       api_streams, feats_get, feats_set, get_user_permissions,
-                      get_user_role, has_permission, nns_enabled, nns_set, remind_enabled,
+                      get_user_role, has_permission, nns_enabled, nns_set, overview, remind_enabled,
                       remind_set, verify_init_data)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -117,7 +117,6 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             if u.path == "/api/me":
-                sys_mode = setting_get("system_mode", "registration")
                 perms = get_user_permissions(tg_id)
                 out = {
                     "status": ctx["status"],
@@ -126,12 +125,10 @@ class Handler(BaseHTTPRequestHandler):
                     "tg_id": tg_id,
                     "name": ctx["user"].get("first_name"),
                     "permissions": perms,
-                    "system_mode": sys_mode,
                     "notify_new_streams": nns_enabled(tg_id),
                     "remind": remind_enabled(tg_id),
                     "acad_start": setting_get("acad_start", ""),
                     "acad_end": setting_get("acad_end", ""),
-                    "reg_closed": config.REG_CLOSED or (sys_mode == "calendar_only"),
                     "max_targets": perms.get("max_targets", 5),
                 }
                 if ctx["admin"]:
@@ -289,6 +286,9 @@ class Handler(BaseHTTPRequestHandler):
 
             if u.path == "/api/my":
                 return self._send(200, {"items": api_my(auth)})
+
+            if u.path == "/api/free":
+                return self._send(200, overview(auth))
 
             if u.path == "/api/plan":
                 return self._send(200, api_plan(auth, q.get("profile", ["study"])[0],
@@ -465,20 +465,9 @@ class Handler(BaseHTTPRequestHandler):
                         "features": feats_set(int(target) if target else None,
                                               body.get("features") or {})})
                 if u.path == "/api/admin/settings":
-                    if "system_mode" in body:
-                        sm = str(body["system_mode"]).strip().lower()
-                        setting_set("system_mode", sm)
-                        config.REG_CLOSED = (sm == "calendar_only")
-                        setting_set("reg_closed", "1" if config.REG_CLOSED else "0")
-                        cache_clear()
                     if "max_users" in body:
                         setting_set("max_users", int(body["max_users"]))
                     return self._send(200, {"ok": True})
-                if u.path == "/api/admin/regmode":
-                    config.REG_CLOSED = bool(body.get("closed"))
-                    setting_set("reg_closed", "1" if config.REG_CLOSED else "0")
-                    cache_clear()
-                    return self._send(200, {"ok": True, "closed": config.REG_CLOSED})
                 if u.path == "/api/admin/calendar":
                     s = (body.get("start") or "").strip()[:10]
                     e = (body.get("end") or "").strip()[:10]
@@ -494,9 +483,6 @@ class Handler(BaseHTTPRequestHandler):
             auth = get_auth_for(tg_id)
             if not auth:
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
-
-            if config.REG_CLOSED and u.path == "/api/targets":
-                return self._send(403, {"error": "reg_closed"})
 
             if u.path in ("/api/targets", "/api/targets/update"):
                 if not has_permission(tg_id, "can_watch"):

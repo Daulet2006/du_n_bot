@@ -153,6 +153,7 @@ def main():
         "/my — мои записанные предметы, группы, преподаватели и аудитории\n"
         "/schedule — расписание занятий на сегодня\n"
         "/week — расписание на всю неделю\n"
+        "/free — открытые периоды и свободные места\n"
         "/targets — активные слежки за местами\n"
         "/login — регистрация через du.narxoz.kz\n"
         "/status — статус доступа и слежек\n"
@@ -161,7 +162,6 @@ def main():
         "Команды администратора:\n"
         "/role <id> <роль> — назначить роль (owner, admin, support, vip, student, restricted)\n"
         "/perm <id> <perm>=1/0 — точечные права\n"
-        "/mode <registration|calendar_only|maintenance> — режим системы\n"
         "/users — список всех пользователей\n"
         "/pending — заявки, ожидающие одобрения\n"
         "/approve <id> — одобрить пользователя\n"
@@ -180,19 +180,6 @@ def main():
         STATE["checks"] += 1
         check = STATE["checks"]
         try:
-            sys_mode = setting_get("system_mode", "registration")
-            if sys_mode == "maintenance":
-                wait(CHECK_INTERVAL * 2)
-                continue
-            
-            closed = (setting_get("reg_closed", "0") == "1") or (sys_mode == "calendar_only")
-            if closed != config.REG_CLOSED:
-                config.REG_CLOSED = closed
-                log.info("Режим: %s (mode=%s)", "КАЛЕНДАРЬ (Narxoz не опрашиваем)" if closed
-                         else "слежка за потоками включена", sys_mode)
-            if closed:
-                wait(CHECK_INTERVAL * 3)   # регистрация закрыта — ни одного запроса к Narxoz
-                continue
             active = 0
             uids = [u for u in monitored_user_ids() if AUTH_FAIL.get(u, (0, 0))[0] < time.time()]
             for idx, uid in enumerate(uids):
