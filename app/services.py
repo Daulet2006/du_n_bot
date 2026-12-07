@@ -15,7 +15,7 @@ from config import (NEWSTREAM_SCAN, NNS_LAST, NOTIFIED, NOTIFIED_CONF, REMIND_MI
                     SCHED_TTL, SLOT_SIG, STATE, STREAM_SEEN, TELEGRAM_BOT_TOKEN,
                     TZ_OFFSET, _pool, log, norm, stkey)
 from db import set_target_field, setting_get, setting_set
-from narxoz import (all_subjects, cached, fetch_all_streams, fetch_streams, grab_stream,
+from narxoz import (all_subjects, cached, fetch_all_streams, fetch_streams,
                     pick_stream, schedule_slots, stream_details, stream_seats,
                     teacher_name)
 from notify import notify_user
@@ -34,9 +34,7 @@ FEATURES = {
     "active":     "Опрос Narxoz",       # выкл -> юзер полностью пропускается в цикле
     "watch":      "Слежка за целями",   # выкл -> цели не проверяются
     "newstreams": "Новые потоки",       # выкл -> нет скана новых потоков/пар
-    "autoreg":    "Авто-запись",        # выкл -> только уведомляем, не регистрируем
     "reminders":  "Напоминания о парах",
-    "add_drop":   "Add/Drop операции",
 }
 
 _feat_cache = {}          # key -> (exp_ts, dict) — чтобы не бить в sqlite на каждой проверке
@@ -109,11 +107,7 @@ def get_user_permissions(tg_id):
 def has_permission(tg_id, perm_name):
     # Глобальные тумблеры имеют наивысший приоритет отключения
     g_feats = feats_get()
-    if perm_name == "can_autoreg" and not g_feats.get("autoreg", True):
-        return False
     if perm_name == "can_watch" and not g_feats.get("watch", True):
-        return False
-    if perm_name == "can_add_drop" and not g_feats.get("add_drop", True):
         return False
 
     perms = get_user_permissions(tg_id)
@@ -149,7 +143,7 @@ def scan_new_streams(auth, tg_id):
                 continue                       # первый скан — только запоминаем
             if sid not in seen:
                 notify_user(tg_id, f"🆕 Новый поток по «{s['name']}»:\n{stream_details(x)}"
-                                   "\nОткрой /app, чтобы записаться.")
+                                   "\nЗаписаться: du.narxoz.kz")
             elif prev_sig is not None and sig > prev_sig:
                 notify_user(tg_id, f"➕ В потоке «{x.get('code') or '—'}» по «{s['name']}» "
                                    f"добавились пары ({prev_sig}→{sig}):\n{stream_details(x)}")
@@ -186,10 +180,8 @@ def chain_candidates(streams, t):
     return out
 
 
-TARGET_FAIL_COUNT = {}   # stkey -> число подряд неудач авто-записи
-
-
 def process_target(auth, tg_id, t):
+    """Только уведомляет: в du.narxoz.kz бот ничего не меняет."""
     tid = t.get("id")
     k = stkey(tg_id, tid)
     streams = fetch_streams(auth, t)   # из прогретого prefetch_targets кэша (свежий на этот цикл)
@@ -199,7 +191,7 @@ def process_target(auth, tg_id, t):
         if streams:
             STATE["target_status"][k] = f"потоки появились: {len(streams)}"
             notify_user(tg_id, f"🔔 У предмета «{t.get('name')}» появились потоки "
-                               f"({len(streams)})! Открой /app, чтобы выбрать и записаться.")
+                               f"({len(streams)})! Записаться: du.narxoz.kz")
             set_target_field(tg_id, tid, enabled=False)
         else:
             STATE["target_status"][k] = "потоков ещё нет"
@@ -212,8 +204,10 @@ def process_target(auth, tg_id, t):
         NOTIFIED_CONF.discard(k)
         return
 
-    # На каком потоке из cands юзер сейчас?
-    cur_idx = next((i for i, x in enumerate(cands) if x.get("id") == t.get("current_stream_id")), None)
+    # Записываются вручную на сайте — поэтому текущий поток берём из Narxoz, а не из цели
+    current = next((x.get("current_stream_id") for x in all_subjects(auth)
+                    if x["subject_id"] == t.get("subject_id")), t.get("current_stream_id"))
+    cur_idx = next((i for i, x in enumerate(cands) if x.get("id") == current), None)
     if cur_idx == 0:
         # Уже на самом приоритетном потоке (#1) -> цель полностью выполнена
         students, capacity, _f = stream_seats(cands[0])
@@ -251,8 +245,7 @@ def process_target(auth, tg_id, t):
                 x, conf, free = blocked
                 notify_user(tg_id, f"🔔 Есть место: {x.get('code') or t.get('name')} "
                                    f"(своб.{free}), но КОНФЛИКТ по времени с: "
-                                   f"{', '.join(conf)} — записаться нельзя. Освободи это время "
-                                   f"в /app.")
+                                   f"{', '.join(conf)}.")
         else:
             NOTIFIED_CONF.discard(k)
         return
@@ -264,56 +257,10 @@ def process_target(auth, tg_id, t):
     STATE["target_status"][k] = f"{students}/{capacity} своб.{free}"
     alt = f" (вариант {pos + 1} из {len(cands)})" if len(cands) > 1 else ""
 
-    if t.get("auto_register") and feat_on(tg_id, "autoreg") and has_permission(tg_id, "can_autoreg"):
-        notify_user(tg_id, f"🎯 Есть место: {label}{alt} (своб.{free}). Запускаю безопасную регистрацию...")
-        from narxoz import safe_swap_stream
-        from db import user_get
-        u_rec = user_get(tg_id)
-        uname = (u_rec.get("name") or u_rec.get("username") or "") if u_rec else ""
-
-        ok, message, status_code, actual_id = safe_swap_stream(
-            auth=auth,
-            icsid=t["icsid"],
-            curriculum_id=t["curriculum_id"],
-            new_id=s["id"],
-            old_id=t.get("current_stream_id"),
-            label=label,
-            tg_id=tg_id,
-            user_name=uname
-        )
-
-        if ok:
-            TARGET_FAIL_COUNT.pop(k, None)
-            notify_user(tg_id, f"✅ {message}")
-            if pos == 0 or len(cands) == 1:
-                set_target_field(tg_id, tid, enabled=False, current_stream_id=s["id"])
-                STATE["target_status"][k] = "записан ✓"
-            else:
-                set_target_field(tg_id, tid, current_stream_id=s["id"])
-                STATE["target_status"][k] = f"записан на вар.{pos + 1} ✓ (ждём #1)"
-        else:
-            fails = TARGET_FAIL_COUNT.get(k, 0) + 1
-            TARGET_FAIL_COUNT[k] = fails
-            if status_code == "rollback_ok":
-                notify_user(tg_id, f"🛡 {message}")
-                STATE["target_status"][k] = f"откат в старый поток ({fails} попытка)"
-            elif status_code == "rollback_fail":
-                notify_user(tg_id, f"🚨 {message}")
-                STATE["target_status"][k] = "ОШИБКА ОТКАТА!"
-                set_target_field(tg_id, tid, enabled=False)
-            else:
-                notify_user(tg_id, f"⚠️ {message}")
-                STATE["target_status"][k] = f"ошибка записи ({fails})"
-
-            # Защита от спама ошибками: если 2 подряд сбоя, ставим цель на паузу
-            if fails >= 2 and status_code != "rollback_fail":
-                set_target_field(tg_id, tid, enabled=False)
-                notify_user(tg_id, f"⏸ Слежка за {label} приостановлена после {fails} неудачных попыток записи. Проверьте статус в /app.")
-    elif k not in NOTIFIED:
+    if k not in NOTIFIED:
         NOTIFIED.add(k)
         notify_user(tg_id, f"🔔 Появилось место: {label}{alt} ({students}/{capacity}, своб.{free}).\n"
-                           f"Открой мини-апп чтобы записаться: /app")
-
+                           f"{stream_details(s)}\nЗаписаться: du.narxoz.kz")
 
 
 # ============================================================

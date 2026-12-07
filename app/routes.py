@@ -10,10 +10,9 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import config
-from config import (ADD_DROP_EVENT_TYPE_ID, BASE_DIR, HTTP_PORT, MAX_USERS_DEFAULT,
-                    NOTIFIED, NOTIFIED_CONF, ROLES, ROLE_DEFAULTS, STATE,
-                    SYSTEM_CALENDAR_EVENT_TYPE_ID, enc, fmt_dur, log, stkey)
-from db import (audit_log_add, audit_logs_list, backup, count_approved, delete_target,
+from config import (BASE_DIR, HTTP_PORT, MAX_USERS_DEFAULT, NOTIFIED, NOTIFIED_CONF,
+                    ROLES, ROLE_DEFAULTS, STATE, enc, fmt_dur, log, stkey)
+from db import (backup, count_approved, delete_target,
                 load_targets, notification_log_add, notifications_user, paginated_targets,
                 paginated_tickets, paginated_users, set_target_field, setting_get,
                 setting_set, ticket_close, ticket_count, ticket_create, ticket_get,
@@ -21,17 +20,16 @@ from db import (audit_log_add, audit_logs_list, backup, count_approved, delete_t
                 user_delete, user_get, user_set_permissions, user_set_role,
                 user_upsert_request, users_list)
 from narxoz import (ApiError, Auth, all_subjects, cache_clear, drop_user_auth,
-                    drop_subject, fetch_add_drop_catalog, fetch_streams, get_auth_for,
-                    safe_swap_stream, schedule_slots, unselect)
+                    get_auth_for)
 from notify import (admin_approve, admin_block, admin_preapprove, admin_set_perm,
                     admin_set_role, broadcast, maybe_auto_approve, notify_new_request,
-                    notify_new_ticket, notify_ticket_reply, notify_user,
+                    notify_new_ticket, notify_ticket_reply,
                     preapproved_list, preapproved_remove, tg_send_document)
 from metrics import record_request, request_stats, server_metrics
-from services import (FEATURES, _slot_minutes, _throttle_hit, api_my, api_plan,
-                      api_streams, conflict_names, feats_get, feats_set, get_user_permissions,
+from services import (FEATURES, _throttle_hit, api_my, api_plan,
+                      api_streams, feats_get, feats_set, get_user_permissions,
                       get_user_role, has_permission, nns_enabled, nns_set, remind_enabled,
-                      remind_set, user_busy, verify_init_data)
+                      remind_set, verify_init_data)
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -133,12 +131,8 @@ class Handler(BaseHTTPRequestHandler):
                     "remind": remind_enabled(tg_id),
                     "acad_start": setting_get("acad_start", ""),
                     "acad_end": setting_get("acad_end", ""),
-                    "system_calendar_event_type_id": setting_get("system_calendar_event_type_id", SYSTEM_CALENDAR_EVENT_TYPE_ID),
-                    "add_drop_event_type_id": setting_get("add_drop_event_type_id", ADD_DROP_EVENT_TYPE_ID),
                     "reg_closed": config.REG_CLOSED or (sys_mode == "calendar_only"),
                     "max_targets": perms.get("max_targets", 5),
-                    "can_autoreg": perms.get("can_autoreg", True),
-                    "can_add_drop": perms.get("can_add_drop", True),
                 }
                 if ctx["admin"]:
                     out["max_users"] = int(setting_get("max_users", MAX_USERS_DEFAULT))
@@ -219,22 +213,6 @@ class Handler(BaseHTTPRequestHandler):
                     "checks": STATE["checks"]
                 })
 
-            if u.path == "/api/admin/audit":
-                if not ctx["admin"]:
-                    return self._send(403, {"error": "forbidden"})
-                page = max(1, int(q.get("page", ["1"])[0]))
-                limit = min(100, max(5, int(q.get("limit", ["20"])[0])))
-                offset = (page - 1) * limit
-                act = q.get("action", [None])[0]
-                uid = q.get("tg_id", [None])[0]
-                logs, total = audit_logs_list(limit=limit, offset=offset, action=act, tg_id=int(uid) if uid else None)
-                return self._send(200, {
-                    "logs": logs,
-                    "total": total,
-                    "page": page,
-                    "pages": math.ceil(total / limit) if total else 1
-                })
-
             if u.path == "/api/admin/logs":
                 if not ctx["admin"]:
                     return self._send(403, {"error": "forbidden"})
@@ -311,10 +289,6 @@ class Handler(BaseHTTPRequestHandler):
 
             if u.path == "/api/my":
                 return self._send(200, {"items": api_my(auth)})
-
-            if u.path == "/api/add-drop/catalog":
-                cid = q.get("curriculum_id", [""])[0]
-                return self._send(200, {"catalog": fetch_add_drop_catalog(auth, cid) if cid else all_subjects(auth)})
 
             if u.path == "/api/plan":
                 return self._send(200, api_plan(auth, q.get("profile", ["study"])[0],
@@ -497,10 +471,6 @@ class Handler(BaseHTTPRequestHandler):
                         config.REG_CLOSED = (sm == "calendar_only")
                         setting_set("reg_closed", "1" if config.REG_CLOSED else "0")
                         cache_clear()
-                    if "system_calendar_event_type_id" in body:
-                        setting_set("system_calendar_event_type_id", str(body["system_calendar_event_type_id"]).strip())
-                    if "add_drop_event_type_id" in body:
-                        setting_set("add_drop_event_type_id", str(body["add_drop_event_type_id"]).strip())
                     if "max_users" in body:
                         setting_set("max_users", int(body["max_users"]))
                     return self._send(200, {"ok": True})
@@ -525,49 +495,8 @@ class Handler(BaseHTTPRequestHandler):
             if not auth:
                 return self._send(403, {"error": "not_approved", "status": ctx["status"]})
 
-            if config.REG_CLOSED and u.path in ("/api/register", "/api/unselect", "/api/targets", "/api/add-drop/swap", "/api/add-drop/drop"):
+            if config.REG_CLOSED and u.path == "/api/targets":
                 return self._send(403, {"error": "reg_closed"})
-
-            # Safe Swap / Register
-            if u.path in ("/api/register", "/api/add-drop/swap"):
-                if not has_permission(tg_id, "can_add_drop" if "add-drop" in u.path else "can_autoreg"):
-                    return self._send(403, {"error": "permission_denied"})
-
-                # Проверка расписания на конфликт ДО любых действий
-                if body.get("subject_id"):
-                    ts = {"curriculum_id": body["curriculum_id"], "subject_id": body["subject_id"],
-                          "study_years_id": body.get("study_years_id"),
-                          "period": body.get("period", 1)}
-                    cand = next((x for x in fetch_streams(auth, ts)
-                                 if x.get("id") == body["stream_id"]), None)
-                    conf = conflict_names(_slot_minutes(schedule_slots(cand)) if cand else [],
-                                          user_busy(auth, body["subject_id"]))
-                    if conf:
-                        return self._send(200, {
-                            "ok": False,
-                            "conflict": True,
-                            "message": "Конфликт по времени с: " + ", ".join(conf) + ". Сначала освободите это время."
-                        })
-
-                uname = ctx["user"].get("first_name") or ctx["user"].get("username") or ""
-                ok, message, status_code, act_id = safe_swap_stream(
-                    auth=auth,
-                    icsid=body["icsid"],
-                    curriculum_id=body["curriculum_id"],
-                    new_id=body["stream_id"],
-                    old_id=body.get("old_stream_id"),
-                    label=body.get("label") or body["stream_id"],
-                    tg_id=tg_id,
-                    user_name=uname
-                )
-                notify_user(tg_id, ("✅ " if ok else ("🛡 " if status_code == "rollback_ok" else "⚠️ ")) + message)
-                return self._send(200, {"ok": ok, "message": message, "status_code": status_code, "actual_stream_id": act_id})
-
-            if u.path in ("/api/unselect", "/api/add-drop/drop"):
-                uname = ctx["user"].get("first_name") or ctx["user"].get("username") or ""
-                ok, msg = drop_subject(auth, body["icsid"], curriculum_id=body.get("curriculum_id"), tg_id=tg_id, user_name=uname)
-                notify_user(tg_id, "🗑 Запись на дисциплину отменена.")
-                return self._send(200, {"ok": ok, "message": msg})
 
             if u.path in ("/api/targets", "/api/targets/update"):
                 if not has_permission(tg_id, "can_watch"):
@@ -582,9 +511,7 @@ class Handler(BaseHTTPRequestHandler):
 
                 kind = body.get("kind", "stream")
                 target = {"id": tid, "kind": kind, "enabled": body.get("enabled", True),
-                          "match": "subject" if kind == "subject" else "id",
-                          "auto_register": (kind == "stream"
-                                            and bool(body.get("auto_register", True)))}
+                          "match": "subject" if kind == "subject" else "id"}
                 for key in ("name", "curriculum_id", "icsid", "subject_id", "study_years_id",
                             "period", "current_stream_id", "stream_id", "stream_code",
                             "chain", "fallback_any"):
@@ -595,10 +522,6 @@ class Handler(BaseHTTPRequestHandler):
 
             if u.path == "/api/targets/toggle":
                 set_target_field(tg_id, body["id"], enabled=bool(body.get("enabled")))
-                return self._send(200, {"ok": True})
-
-            if u.path == "/api/targets/mode":
-                set_target_field(tg_id, body["id"], auto_register=bool(body.get("auto_register")))
                 return self._send(200, {"ok": True})
 
             if u.path == "/api/targets/delete":

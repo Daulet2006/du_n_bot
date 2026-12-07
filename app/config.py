@@ -54,13 +54,6 @@ TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", "@dake_ku")
 ADMIN_ID = env("ADMIN_ID")                   # можно задать явно; иначе — из chat_id
 
-SYSTEM_CALENDAR_EVENT_TYPE_ID = env(
-    "SYSTEM_CALENDAR_EVENT_TYPE_ID", "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22"
-)
-ADD_DROP_EVENT_TYPE_ID = env(
-    "ADD_DROP_EVENT_TYPE_ID", SYSTEM_CALENDAR_EVENT_TYPE_ID
-)
-
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
 USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между юзерами в цикле
@@ -86,32 +79,32 @@ ROLES = {
 
 ROLE_DEFAULTS = {
     "owner": {
-        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_watch": True, "can_plan": True,
         "can_support": True, "max_targets": 50, "fast_check": True, "manage_users": True,
         "manage_settings": True, "manage_broadcast": True, "manage_tickets": True, "manage_roles": True
     },
     "admin": {
-        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_watch": True, "can_plan": True,
         "can_support": True, "max_targets": 30, "fast_check": True, "manage_users": True,
         "manage_settings": True, "manage_broadcast": True, "manage_tickets": True, "manage_roles": True
     },
     "support": {
-        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_watch": True, "can_plan": True,
         "can_support": True, "max_targets": 10, "fast_check": False, "manage_users": False,
         "manage_settings": False, "manage_broadcast": False, "manage_tickets": True, "manage_roles": False
     },
     "vip": {
-        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_watch": True, "can_plan": True,
         "can_support": True, "max_targets": 20, "fast_check": True, "manage_users": False,
         "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
     },
     "student": {
-        "can_autoreg": True, "can_watch": True, "can_add_drop": True, "can_plan": True,
+        "can_watch": True, "can_plan": True,
         "can_support": True, "max_targets": 5, "fast_check": False, "manage_users": False,
         "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
     },
     "restricted": {
-        "can_autoreg": False, "can_watch": False, "can_add_drop": False, "can_plan": False,
+        "can_watch": False, "can_plan": False,
         "can_support": True, "max_targets": 0, "fast_check": False, "manage_users": False,
         "manage_settings": False, "manage_broadcast": False, "manage_tickets": False, "manage_roles": False
     },

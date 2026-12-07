@@ -309,11 +309,6 @@ def paginated_targets(tg_id, limit=10, offset=0, filter_mode=None):
         all_t = [t for t in all_t if t.get("enabled")]
     elif filter_mode == "paused":
         all_t = [t for t in all_t if not t.get("enabled")]
-    elif filter_mode == "autoreg":
-        all_t = [t for t in all_t if t.get("auto_register")]
-    elif filter_mode == "notify":
-        all_t = [t for t in all_t if not t.get("auto_register")]
-    
     total = len(all_t)
     return all_t[offset:offset + limit], total
 
@@ -537,52 +532,6 @@ def ticket_open_count():
         finally:
             conn.close()
 
-
-# ============================================================
-# АУДИТ ОПЕРАЦИЙ (AUDIT LOGS) — Регистрации, Свопы, Откаты (Rollbacks)
-# ============================================================
-
-def audit_log_add(tg_id, action, details="", status="success", message="", user_name=""):
-    with _db_lock:
-        conn = _db()
-        try:
-            cur = conn.execute(
-                "INSERT INTO audit_logs(tg_id, user_name, action, details, status, message, created_at) "
-                "VALUES(?,?,?,?,?,?,?)",
-                (int(tg_id) if tg_id else None, user_name or "", str(action), str(details),
-                 str(status), str(message), int(time.time()))
-            )
-            conn.commit()
-            return cur.lastrowid
-        finally:
-            conn.close()
-
-
-def audit_logs_list(limit=50, offset=0, action=None, tg_id=None):
-    with _db_lock:
-        conn = _db()
-        try:
-            conds = []
-            params = []
-            if action:
-                conds.append("action=?")
-                params.append(action)
-            if tg_id:
-                conds.append("tg_id=?")
-                params.append(int(tg_id))
-            where = f"WHERE {' AND '.join(conds)}" if conds else ""
-            c_row = conn.execute(f"SELECT COUNT(*) c FROM audit_logs {where}", params).fetchone()
-            total = c_row["c"] if c_row else 0
-            rows = conn.execute(f"SELECT * FROM audit_logs {where} ORDER BY id DESC LIMIT ? OFFSET ?",
-                                params + [int(limit), int(offset)]).fetchall()
-            return [dict(r) for r in rows], total
-        finally:
-            conn.close()
-
-
-# ============================================================
-# ЖУРНАЛ УВЕДОМЛЕНИЙ (NOTIFICATION LOGS)
-# ============================================================
 
 def notification_log_add(tg_id, ntype, title, message, status="sent"):
     with _db_lock:
