@@ -945,16 +945,19 @@
     const NAV = [
       ['home', 'home', 'Главная'],
       ['subjects', 'subjects', 'Предметы'],
-      ['my', 'calendar', 'Расписание'],
-      ['plan', 'compass', 'План'],
-      ['targets', 'target', 'Цели'],
+      ['targets', 'target', 'Слежки'],
       ['profile', 'user', 'Профиль']
+    ];
+    // экраны без своей вкладки: [id, иконка, заголовок, какая вкладка подсвечена]
+    const SUBPAGES = [
+      ['my', 'calendar', 'Расписание', 'home'],
+      ['plan', 'compass', 'Планировщик', 'home'],
+      ['admin', 'shield', 'Админка', 'profile']
     ];
     let CUR = 'home';
 
     function renderApp() {
-      const items = [...NAV];
-      if (ME.admin) items.push(['admin', 'shield', 'Админ']);
+      const items = NAV;
 
       // Шапка
       const headActs = document.getElementById('head-acts');
@@ -962,7 +965,6 @@
         headActs.innerHTML = `
           ${ME.admin ? `<button class="guide-btn" style="color:var(--accent);border-color:var(--accent);font-weight:750" onclick="go('admin')">${ic('shield', 'ic-sm')} Админка</button>` : ''}
           <button class="guide-btn" onclick="openSupportModal()">${ic('bolt','ic-sm')} Помощь</button>
-          <button class="guide-btn" onclick="showGuide()">${ic('info','ic-sm')} Инфо</button>
         `;
       }
 
@@ -988,16 +990,17 @@
         </button>
       `).join('');
 
-      document.getElementById('app').innerHTML = items.map((t, i) => `<div id="view-${t[0]}" ${i ? 'hidden' : ''}></div>`).join('');
+      document.getElementById('app').innerHTML = [...items, ...SUBPAGES].map((t, i) => `<div id="view-${t[0]}" ${i ? 'hidden' : ''}></div>`).join('');
       go('home');
     }
 
     function go(v) {
       haptic('selection');
       CUR = v;
-      document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === v));
+      const meta = [...NAV, ...SUBPAGES].find(n => n[0] === v);
+      const tab = meta?.[3] || v;
+      document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === tab));
       document.querySelectorAll('[id^="view-"]').forEach(el => el.hidden = el.id !== 'view-' + v);
-      const meta = [...NAV, ['admin', 'shield', 'Панель администратора']].find(n => n[0] === v);
       const pt = document.getElementById('page-title');
       if (pt && meta) pt.innerHTML = `${ic(meta[1])} ${meta[2]}`;
       LOADERS[v]?.();
@@ -1095,25 +1098,15 @@
 
           ${todayHtml}
 
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="act ghost" style="flex:1" onclick="go('my')">${ic('calendar')} Расписание на неделю</button>
+            <button class="act ghost" style="flex:1" onclick="go('plan')">${ic('compass')} Планировщик</button>
+          </div>
+
           <div class="row" style="margin:20px 0 10px">
             <div style="font-weight:800;font-size:16px">${ic('calendar')} Месячный календарь</div>
           </div>
           <div id="cal-mount">${renderMonth(reg)}</div>
-
-          <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
-            <button class="act ghost" style="justify-content:flex-start" onclick="go('subjects')">
-              ${ic('plus')} Предметы и слежка за местами
-            </button>
-            <button class="act ghost" style="justify-content:flex-start" onclick="go('my')">
-              ${ic('calendar')} Полное расписание занятий
-            </button>
-            <button class="act ghost" style="justify-content:flex-start" onclick="go('plan')">
-              ${ic('compass')} Авто-планировщик расписания
-            </button>
-            <button class="act ghost" style="justify-content:flex-start" onclick="go('targets')">
-              ${ic('target')} Активные слежки (Лимит: ${ME.max_targets || 5})
-            </button>
-          </div>
         `;
       });
     }
@@ -1247,6 +1240,7 @@
           <button class="act ${SUBJ_FILTER === 'unregistered' ? 'primary' : 'ghost'} btn-sm" onclick="SUBJ_FILTER='unregistered';loadSubjects(1)">Без потока</button>
         </div>
 
+        <div class="muted" style="margin:4px 2px 6px;font-size:12.5px">Откройте предмет и нажмите «Следить» у потока: напишу, когда появится место.</div>
         <div class="muted" style="margin:4px 2px 10px;font-size:12.5px">Всего предметов: <b>${SUBJ_TOTAL}</b></div>
 
         ${SUBJECTS.map((s, i) => `
@@ -1736,7 +1730,7 @@
                 </div>
               </div>
             `;
-        }).join('') || `<div class="empty">Активных слежек пока нет.<br>Добавьте потоки во вкладках «Предметы».</div>`}
+        }).join('') || `<div class="empty">Активных слежек пока нет.<br>Откройте «Предметы», выберите поток и нажмите «Следить».</div>`}
 
           ${renderPagination(TARGETS_TOTAL, TARGETS_PAGE, TARGETS_LIMIT, 'loadTargets')}
         `;
