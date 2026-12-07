@@ -7,29 +7,23 @@ services:
       - MALLOC_ARENA_MAX=4          # ограничиваем арены glibc (RSS↓), но не душим 16 I/O-потоков
     restart: unless-stopped
     mem_limit: 450m                 # потолок с запасом под пул на 16 воркеров; при утечке — рестарт, а не OOM хоста
-    expose:
-      - "8080"            # только внутри compose-сети, наружу отдаёт Caddy
     volumes:
       - bot-data:/app/data   # targets.json (named volume — доступен nonroot-пользователю)
       - ./logs:/app/logs
+    # HTTPS даёт общий Traefik сервера (сеть traefik_net), домен — DOMAIN из .env
+    networks: [traefik_net]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_net
+      - traefik.http.routers.narxoz.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.narxoz.entrypoints=websecure
+      - traefik.http.routers.narxoz.tls.certresolver=myresolver
+      - traefik.http.routers.narxoz.tls.domains[0].main=${DOMAIN}
+      - traefik.http.services.narxoz.loadbalancer.server.port=8080
 
-  caddy:
-    image: caddy:2-alpine
-    environment:
-      - DOMAIN=${DOMAIN}
-    container_name: caddy
-    restart: unless-stopped
-    depends_on:
-      - narxoz-bot
-    ports:
-      - "80:80"           # нужен для выдачи/продления сертификата Let's Encrypt
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
+networks:
+  traefik_net:
+    external: true
 
 volumes:
   bot-data:
-  caddy-data:
-  caddy-config:

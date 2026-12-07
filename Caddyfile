@@ -1,3 +1,0 @@
-{$DOMAIN} {
-	reverse_proxy narxoz-bot:8080
-}
