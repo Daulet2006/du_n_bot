@@ -1,3 +1,3 @@
-tg-sabak.duckdns.org {
+{$DOMAIN} {
 	reverse_proxy narxoz-bot:8080
 }

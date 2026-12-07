@@ -1,0 +1,27 @@
+# Автодеплой по SSH. Один раз в GitHub: Settings -> Secrets and variables -> Actions
+#   Variables: SERVER_IP
+#   Secrets:   SSH_PRIVATE_KEY
+# .env живёт только на сервере (~/narxoz-bot/.env), CI его не трогает.
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: deploy
+jobs:
+  deploy:
+    if: vars.SERVER_IP != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          HOST: ubuntu@${{ vars.SERVER_IP }}
+        run: |
+          install -m 600 /dev/null key.pem
+          printf '%s\n' "$KEY" | tr -d '\r' > key.pem
+          SSH="ssh -i $PWD/key.pem -o StrictHostKeyChecking=accept-new"
+          rsync -az --exclude=.git --exclude=.env --exclude='*.pem' -e "$SSH" ./ "$HOST:narxoz-bot/"
+          $SSH "$HOST" "sh narxoz-bot/deploy.sh"
