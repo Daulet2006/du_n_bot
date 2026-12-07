@@ -57,7 +57,7 @@ ADMIN_ID = env("ADMIN_ID")                   # можно задать явно;
 CHECK_INTERVAL = float(env("CHECK_INTERVAL", "20"))   # щадящий к Narxoz
 HTTP_TIMEOUT = float(env("HTTP_TIMEOUT", "20"))
 USER_PAUSE = float(env("USER_PAUSE", "0.5"))          # пауза между юзерами в цикле
-NEWSTREAM_SCAN = float(env("NEWSTREAM_SCAN", "180"))  # как часто сканить новые потоки, сек
+NEWSTREAM_SCAN = float(env("NEWSTREAM_SCAN", "60"))   # скан потоков, мест и периодов регистрации, сек
 MAX_USERS_DEFAULT = env("MAX_USERS", "20")
 CACHE_TTL = float(env("CACHE_TTL", "60"))
 TZ_OFFSET = float(env("TZ_OFFSET", "5"))      # Казахстан = UTC+5; крутится под свой сервер

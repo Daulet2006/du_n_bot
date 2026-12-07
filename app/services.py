@@ -14,8 +14,8 @@ import config
 from config import (NEWSTREAM_SCAN, NNS_LAST, NOTIFIED, NOTIFIED_CONF, REMIND_MIN,
                     SCHED_TTL, SLOT_SIG, STATE, STREAM_SEEN, TELEGRAM_BOT_TOKEN,
                     TZ_OFFSET, _pool, log, norm, stkey)
-from db import set_target_field, setting_get, setting_set
-from narxoz import (all_subjects, cached, fetch_all_streams, fetch_streams,
+from db import load_targets, set_target_field, setting_get, setting_set
+from narxoz import (all_subjects, cached, fetch_all_streams, fetch_streams, open_periods,
                     pick_stream, schedule_slots, stream_details, stream_seats,
                     teacher_name)
 from notify import notify_user
@@ -122,15 +122,45 @@ def nns_set(tg_id, on):
     setting_set(f"newstreams:{tg_id}", "1" if on else "0")
 
 
+FREE_SEATS = {}   # (tg_id, stream_id) -> свободных мест на прошлом скане
+
+
+def notify_periods(auth, tg_id):
+    """Сообщает об открытии/закрытии регистрации. Состояние в БД — рестарт не спамит."""
+    try:
+        now_open = open_periods(auth)
+    except Exception as e:
+        log.warning("[user %s] периоды регистрации: %s", tg_id, str(e)[:120])
+        return
+    key = f"periods:{tg_id}"
+    was = json.loads(setting_get(key, "") or "[]")
+    if now_open == was:
+        return
+    setting_set(key, json.dumps(now_open, ensure_ascii=False))
+    for name in set(now_open) - set(was):
+        notify_user(tg_id, f"📢 Открылся период: {name}. Сайт: du.narxoz.kz")
+    for name in set(was) - set(now_open):
+        notify_user(tg_id, f"🔒 Закрылся период: {name}.")
+
+
 def scan_new_streams(auth, tg_id):
-    """Раз в NEWSTREAM_SCAN сек уведомляет о: (1) новом потоке по предмету,
-    (2) добавленных парах в уже существующий поток. Первый скан только запоминает базу."""
+    """Раз в NEWSTREAM_SCAN сек уведомляет о: периодах регистрации, новых потоках,
+    освободившихся местах и добавленных парах. Первый скан потоков только запоминает базу."""
     if not (nns_enabled(tg_id) and feat_on(tg_id, "newstreams") and has_permission(tg_id, "can_watch")):
         return
     now = time.time()
     if now - NNS_LAST.get(tg_id, 0) < NEWSTREAM_SCAN:
         return
     NNS_LAST[tg_id] = now
+    notify_periods(auth, tg_id)
+    # по потокам из слежек о месте напишет process_target — не дублируем
+    watched, any_subject = set(), set()
+    for t in load_targets(tg_id) if feat_on(tg_id, "watch") else []:
+        if t.get("enabled"):
+            watched.add(t.get("stream_id"))
+            watched.update(c.get("stream_id") for c in t.get("chain") or [])
+            if t.get("fallback_any"):
+                any_subject.add(t.get("subject_id"))
     for s, streams in fetch_all_streams(auth, all_subjects(auth)):
         skey = (tg_id, s["subject_id"])
         seen = STREAM_SEEN.get(skey)          # None -> первый скан этого предмета
@@ -139,12 +169,21 @@ def scan_new_streams(auth, tg_id):
             sig = len(schedule_slots(x))
             prev_sig = SLOT_SIG.get((tg_id, sid))
             SLOT_SIG[(tg_id, sid)] = sig
+            students, capacity, free = stream_seats(x)
+            prev_free = FREE_SEATS.get((tg_id, sid))
+            FREE_SEATS[(tg_id, sid)] = free
             if seen is None:
                 continue                       # первый скан — только запоминаем
             if sid not in seen:
                 notify_user(tg_id, f"🆕 Новый поток по «{s['name']}»:\n{stream_details(x)}"
                                    "\nЗаписаться: du.narxoz.kz")
-            elif prev_sig is not None and sig > prev_sig:
+                continue
+            if (prev_free is not None and prev_free <= 0 < free and sid not in watched
+                    and sid != s.get("current_stream_id") and s["subject_id"] not in any_subject):
+                notify_user(tg_id, f"🟢 Освободилось место по «{s['name']}» "
+                                   f"({students}/{capacity}, своб.{free}):\n{stream_details(x)}"
+                                   "\nЗаписаться: du.narxoz.kz")
+            if prev_sig is not None and sig > prev_sig:
                 notify_user(tg_id, f"➕ В потоке «{x.get('code') or '—'}» по «{s['name']}» "
                                    f"добавились пары ({prev_sig}→{sig}):\n{stream_details(x)}")
         STREAM_SEEN[skey] = {x.get("id") for x in streams}

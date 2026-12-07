@@ -354,6 +354,25 @@ def all_subjects(auth):
     return cached(f"{auth.uid}:subjects", lambda: _all_subjects_raw(auth))
 
 
+# eventTypeId периодов регистрации — константы фронтенда du.narxoz.kz
+PERIODS = {
+    "c4318a2a-7d64-40cb-9b07-d226b1398618": "Пререгистрация",
+    "e9de64d5-9cc2-4d52-9c2f-5aaf3b54ab22": "Регистрация",
+    "e1983575-cbcd-41d0-a4cf-d3b252ba3617": "Add/Drop",
+    "6cc4dfde-35f5-4497-9ed2-8b95eab40255": "Поздняя регистрация",
+    "5e9f3a2b-7c4d-4b0f-9a1e-3d2c6b8f0e4a": "Пререгистрация на физкультуру",
+    "4d8e2f1a-6b3c-4a9e-8f0d-2c1b5a7e9d3f": "Регистрация на физкультуру",
+}
+
+
+def open_periods(auth):
+    """Названия периодов регистрации, открытых сейчас для этого студента."""
+    query = urllib.parse.urlencode([("eventTypeIds", i) for i in PERIODS])
+    rows = auth.call("GET", f"{BASE_URL}/api/system-calendars/my/items/status/batch?{query}")
+    return sorted(PERIODS[r["eventTypeId"]] for r in rows
+                  if r.get("opened") and r.get("eventTypeId") in PERIODS)
+
+
 def matches_fuzzy(stream, t):
     if norm(stream.get("code")) != norm(t.get("stream_code")):
         return False
